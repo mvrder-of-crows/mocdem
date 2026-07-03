@@ -1,0 +1,21 @@
+{
+  "_format": 1,
+  "_note": "Per-OS download URLs for scaffold tools. Keys match platform_resolver fallback order: linux > macos > windows > first available. {version} is substituted from scaffold_versions.json when a pinned version is present. null = no POSIX source for v1; install.py prints a TODO stub.",
+  "uv": {
+    "windows": "https://github.com/astral-sh/uv/releases/download/{version}/uv-x86_64-pc-windows-msvc.zip",
+    "linux":   "https://github.com/astral-sh/uv/releases/download/{version}/uv-x86_64-unknown-linux-musl.tar.gz",
+    "macos":   "https://github.com/astral-sh/uv/releases/download/{version}/uv-aarch64-apple-darwin.tar.gz"
+  },
+  "python_embed": {
+    "_note": "Windows embeddable bootstrap Python only. Managed CPython is installed via `uv python install` on all platforms.",
+    "windows": "https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip",
+    "linux":   null,
+    "macos":   null
+  },
+  "git": {
+    "_note": "Portable Git for Windows. POSIX machines have git via package manager -- install.py prints TODO.",
+    "windows": "https://github.com/git-for-windows/git/releases/latest/download/PortableGit-{version}-64-bit.7z.exe",
+    "linux":   null,
+    "macos":   null
+  }
+}

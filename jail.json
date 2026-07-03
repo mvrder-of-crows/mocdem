@@ -1,0 +1,55 @@
+{
+  "jail_enforced": true,
+  "jail_popup_on_violation": true,
+  "base_dir": "C:\\MoC-DEM",
+  "allowed_outside_jail": [
+    "%APPDATA%\\Claude\\claude_desktop_config.json"
+  ],
+  "elevated_auth_required": true,
+  "elevated_actions": [
+    "registry",
+    "services",
+    "hardware",
+    "network_config",
+    "firewall",
+    "install_software"
+  ],
+  "blacklisted_commands": [
+    "rm -rf",
+    "rmdir /s",
+    "del /f",
+    "format",
+    "reg delete",
+    "reg add",
+    "regedit",
+    "net user",
+    "net localgroup",
+    "curl",
+    "wget",
+    "invoke-webrequest",
+    "taskkill",
+    "sc delete",
+    "sc stop",
+    "sc start",
+    "runas",
+    "psexec",
+    "cd c:\\windows",
+    "cd c:\\users",
+    "cd c:\\program",
+    "attrib -r",
+    "attrib +r",
+    "attrib -R",
+    "attrib +R",
+    "icacls",
+    "move-item",
+    "rename-item",
+    "move ",
+    "ren ",
+    "copy-item"
+  ],
+  "root_of_trust": [
+    "C:\\MoC-DEM\\jail.json",
+    "C:\\MoC-DEM\\Projects\\DevMCP\\mcp_server.py",
+    "C:\\MoC-DEM\\CLI\\src\\mocdem\\elevated.py"
+  ]
+}

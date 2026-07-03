@@ -1,0 +1,3 @@
+[submodule "CLI"]
+	path = CLI
+	url = git@github.com:mvrder-of-crows/mocdem-cli.git

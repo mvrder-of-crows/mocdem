@@ -1,0 +1,10 @@
+{
+  "sqlite": {
+    "winget_id": "SQLite.SQLite",
+    "install_type": "portable",
+    "install_path": "C:\\MoC-DEM\\Tools\\sqlite",
+    "binary": "sqlite3.exe",
+    "version": "3.53.2",
+    "installed": "2026-06-06"
+  }
+}

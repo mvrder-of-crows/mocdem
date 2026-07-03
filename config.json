@@ -1,0 +1,372 @@
+{
+  "$schema": "https://moc-dem.local/schema/config.v1.json",
+  "meta": {
+    "name": "MoC-DEM",
+    "version": "1.0.0",
+    "description": "Mvrder of Crows Development Environment Manager",
+    "created": "2026-05-31",
+    "last_updated": "2026-07-03"
+  },
+  "paths": {
+    "root": "C:\\MoC-DEM",
+    "tools": "C:\\MoC-DEM\\Tools",
+    "projects": "C:\\MoC-DEM\\Projects",
+    "archives": "C:\\MoC-DEM\\Archives",
+    "secrets": "C:\\MoC-DEM\\secrets",
+    "logs": "C:\\MoC-DEM\\Logs",
+    "sessions": "C:\\MoC-DEM\\Logs\\sessions",
+    "temp": "C:\\MoC-DEM\\Temp",
+    "tool_cache": "C:\\MoC-DEM\\Tools\\.cache",
+    "cli": "C:\\MoC-DEM\\CLI",
+    "setup": "C:\\MoC-DEM\\Setup",
+    "logbook": "C:\\MoC-DEM\\Logbook.md",
+    "logbook_archive_dir": "C:\\MoC-DEM\\Logs\\logbooks",
+    "elevated_log": "C:\\MoC-DEM\\Logs\\elevated.log",
+    "session_brief": "C:\\MoC-DEM\\SESSION_BRIEF.md",
+    "tree": "C:\\MoC-DEM\\TREE.md",
+    "bugs": "C:\\MoC-DEM\\Bugs.json",
+    "config_dir": "C:\\MoC-DEM\\Config",
+    "tool_overrides": "C:\\MoC-DEM\\Config\\tool_overrides.json",
+    "installed_tools": "C:\\MoC-DEM\\Config\\installed_tools.json"
+  },
+  "tools": {
+    "python": {
+      "exe": "C:\\MoC-DEM\\Tools\\Python\\managed\\cpython-3.12.13-windows-x86_64-none\\python.exe",
+      "managed_exe": "C:\\MoC-DEM\\Tools\\Python\\managed\\cpython-3.12.13-windows-x86_64-none\\python.exe",
+      "version": "3.12.13",
+      "managed_dir": "C:\\MoC-DEM\\Tools\\Python\\managed"
+    },
+    "uv": {
+      "exe": "C:\\MoC-DEM\\Tools\\UV\\uv.exe",
+      "data_dir": "C:\\MoC-DEM\\Tools\\UV\\data",
+      "cache_dir": "C:\\MoC-DEM\\Tools\\UV\\cache",
+      "python_install_dir": "C:\\MoC-DEM\\Tools\\Python\\managed"
+    },
+    "git": {
+      "exe": "C:\\MoC-DEM\\Tools\\Git\\cmd\\git.exe",
+      "cmd_dir": "C:\\MoC-DEM\\Tools\\Git\\cmd",
+      "bin_dir": "C:\\MoC-DEM\\Tools\\Git\\bin"
+    },
+    "vscode": {
+      "exe": "C:\\MoC-DEM\\Tools\\VSCode\\bin\\code.cmd",
+      "data_dir": "C:\\MoC-DEM\\Tools\\VSCode\\data"
+    },
+    "vm": {
+      "enabled": true,
+      "engine": "qemu",
+      "exe": "C:\\MoC-DEM\\Tools\\VM\\qemu\\qemu-system-x86_64.exe",
+      "vms_dir": "C:\\MoC-DEM\\Projects\\VMs"
+    },
+    "llm": {
+      "framework": "ollama",
+      "setup_complete": true,
+      "chosen_model": "qwen2.5-coder:14b",
+      "default_model": "qwen2.5:3b",
+      "available_models": [
+        {
+          "name": "qwen2.5:3b",
+          "size_gb": 2.0,
+          "min_ram_gb": 4,
+          "label": "Fast / any machine"
+        },
+        {
+          "name": "qwen2.5-coder:7b",
+          "size_gb": 4.7,
+          "min_ram_gb": 8,
+          "label": "Recommended / coding"
+        },
+        {
+          "name": "qwen2.5-coder:14b",
+          "size_gb": 9.0,
+          "min_ram_gb": 16,
+          "label": "High quality / powerful machine"
+        }
+      ],
+      "ollama": {
+        "exe": "C:\\MoC-DEM\\Tools\\LLM\\ollama.exe",
+        "home": "C:\\MoC-DEM\\Tools\\LLM",
+        "models_dir": "C:\\MoC-DEM\\Tools\\LLM\\models",
+        "host": "127.0.0.1",
+        "port": 11434
+      }
+    },
+    "node": {
+      "exe": "C:\\MoC-DEM\\Tools\\Node\\node.exe",
+      "npm": "C:\\MoC-DEM\\Tools\\Node\\npm.cmd",
+      "npx": "C:\\MoC-DEM\\Tools\\Node\\npx.cmd"
+    }
+  },
+  "jail": {
+    "path": "C:\\MoC-DEM\\jail.json"
+  },
+  "environment": {
+    "temp_dir": "C:\\MoC-DEM\\Temp",
+    "log_level": "INFO"
+  },
+  "security": {
+    "secrets_dir": "C:\\MoC-DEM\\secrets",
+    "secrets_gitignored": true
+  },
+  "learning": {
+    "enabled": true,
+    "depth": "INTERMEDIATE",
+    "depths_available": [
+      "BEGINNER",
+      "INTERMEDIATE",
+      "ADVANCED"
+    ],
+    "teach_command_enabled": true,
+    "recap_on_session_end": false,
+    "logbook_sections": {
+      "action": true,
+      "learn": false,
+      "concept": false,
+      "next": false,
+      "elevated": true,
+      "warn": true
+    },
+    "topics_covered": [],
+    "session_learn_count": 0
+  },
+  "logbook": {
+    "path": "C:\\MoC-DEM\\Logbook.md",
+    "format": "markdown",
+    "append_only": true,
+    "auto_log_actions": true,
+    "entry_format": "{timestamp} | {command} | {result}",
+    "sections": {
+      "ACTION": "What the CLI did and the exact command run",
+      "ELEVATED": "Privileged OS-level action with auth record",
+      "WARN": "Something blocked or worth noting"
+    }
+  },
+  "ai_context": {
+    "description": "MoC-DEM is a fully portable, self-contained development environment at C:\\MoC-DEM. All tools, projects, and dependencies live strictly within root.",
+    "orientation_sequence": [
+      "Read SESSION_BRIEF.md first \u2014 current task and last known state",
+      "Read the active step file listed in SESSION_BRIEF.md \u2014 full detail for current task only",
+      "Run 'mocdem map' to refresh TREE.md, then read it \u2014 never read or write TREE.md directly",
+      "Read config.json \u2014 source of truth for all paths and rules"
+    ],
+    "agent_rules": [
+      "FIRST ACTION every session: call get_session_brief. Do not touch any file or run any command before reading it.",
+      "SECOND ACTION every session: call run_mocdem with args='check'. Do not proceed if any hard-fail check is present.",
+      "Always resolve paths from config.paths -- never hardcode.",
+      "Never access secrets/ directly -- use mocdem load-env.",
+      "Elevated commands require password auth -- never bypass.",
+      "Every meaningful action must produce an [ACTION] entry in Logbook.md.",
+      "Never access paths outside environment.base_dir except those in allowed_outside_jail.",
+      "Do NOT rewrite files unless fixing a confirmed bug -- verify state via DevMCP tools first.",
+      "TREE.md is owned by 'mocdem map' -- never read or write it directly. Run 'mocdem map' when the directory structure needs updating.",
+      "Use DevMCP:run_mocdem for ALL mocdem CLI commands (check, status, verify, install, doctor, etc.). Never use uv_run or run_command as a substitute for mocdem commands.",
+      "After any code fix, run run_tests/run_ruff_check for project fixes or run_mocdem with args='verify' for env fixes before updating SESSION_BRIEF. Log result with [VERIFY].",
+      "Update SESSION_BRIEF.md (active step, last action, next) before ending every session.",
+      "When asked to plan a project, create step files in the project's docs/development/roadmap/ directory before writing any code.",
+      "Each step file covers one focused feature or task. Name them step-N-<short-name>.md.",
+      "Step file format: what to build, new commands or APIs, files to touch, implementation detail, done criteria. Be specific, not verbose.",
+      "Do NOT put implementation detail in SESSION_BRIEF -- only active step name, step file path, last action, and next action.",
+      "Never read the full roadmap directory -- only read the active step file listed in SESSION_BRIEF.",
+      "When running scaffold or install commands that may prompt for user input (e.g. create-expo-app, npm init), always pass the appropriate non-interactive/default flag (e.g. --yes, -y, --defaults, --non-interactive) to avoid stalling the subprocess. Check the tool's --help output to find the right flag if unsure."
+    ]
+  },
+  "projects": {
+    "active": [
+      "DevMCP",
+      "AO",
+      "StudyPlan",
+      "Bot",
+      "Companion",
+      "Expotest",
+      "Zz",
+      "Playman",
+      "OlympicArena"
+    ],
+    "user": [
+      "Calculator",
+      "StudyPlan"
+    ],
+    "archived": [
+      "App_2026-06-09.zip",
+      "Calculator_2026-06-04.zip",
+      "NenyesJournal_2026-06-04.zip"
+    ]
+  },
+  "preflight": {
+    "checks": [
+      "python_exists",
+      "uv_exists",
+      "git_exists",
+      "node_exists",
+      "vscode_exists",
+      "secrets_gitignored",
+      "logbook_exists",
+      "env_vars_set",
+      "scaffold_projects_healthy",
+      "llm_framework_exists",
+      "llm_models_dir"
+    ],
+    "auto_heal": true
+  },
+  "check": {
+    "ignored_warnings": [],
+    "scaffold_projects": [
+      "DevMCP"
+    ]
+  },
+  "archiver": {
+    "archive_dir": "C:\\MoC-DEM\\Archives",
+    "compression": "zip",
+    "prompt_on_restore": true,
+    "naming_pattern": "{project}_{date}.zip"
+  },
+  "mcp_servers": {
+    "DevMCP": {
+      "path": "C:\\MoC-DEM\\Projects\\DevMCP\\mcp_server.py",
+      "description": "Core dev environment controller"
+    }
+  },
+  "tool_aliases": {
+    "node": "nodejs",
+    "ffmpeg": "ffmpeg"
+  },
+  "tool_exe_keys": {
+    "npm": "tools.node.npm",
+    "npx": "tools.node.npx"
+  },
+  "manifest_sources": [
+    {
+      "name": "user",
+      "type": "local",
+      "path": "C:\\MoC-DEM\\Tools\\manifests\\user"
+    },
+    {
+      "name": "scoop-main",
+      "type": "scoop-bucket",
+      "raw_base": "https://raw.githubusercontent.com/ScoopInstaller/Main/master/bucket"
+    },
+    {
+      "name": "scoop-extras",
+      "type": "scoop-bucket",
+      "raw_base": "https://raw.githubusercontent.com/ScoopInstaller/Extras/master/bucket"
+    },
+    {
+      "name": "java",
+      "type": "scoop-bucket",
+      "raw_base": "https://raw.githubusercontent.com/ScoopInstaller/Java/master/bucket"
+    }
+  ],
+  "fs": {
+    "collapse_threshold": 250,
+    "skip_dirs": [
+      ".venv",
+      "node_modules",
+      "__pycache__",
+      ".git",
+      "Archives",
+      "Exports",
+      "Temp",
+      "Logs"
+    ],
+    "skip_contents": [
+      "Archives",
+      "Exports",
+      "Temp",
+      "Logs",
+      "dist",
+      "build",
+      "Tools/.cache",
+      "Tools/VSCode/data",
+      "Tools/UV/cache",
+      "Tools/UV/data",
+      "Tools/Python/managed",
+      "Tools/Node/npm_cache"
+    ],
+    "archive_exclude": [
+      ".venv",
+      "node_modules",
+      "__pycache__",
+      "*.pyc",
+      "Logs",
+      "Temp"
+    ],
+    "export_exclude": [
+      ".venv",
+      "node_modules",
+      "__pycache__",
+      ".pytest_cache",
+      ".ruff_cache",
+      ".git",
+      "Temp",
+      "Logs",
+      "secrets",
+      "Archives",
+      "Downloads",
+      "dist",
+      "build",
+      "Tools/.cache",
+      "Tools/UV/cache",
+      "Tools/UV/data",
+      "Tools/Python/managed",
+      "Tools/VSCode/data",
+      "Tools/LLM/models",
+      "Tools/VM",
+      "Tools/APE",
+      "Projects/VMs"
+    ]
+  },
+  "validate": {
+    "soft_tools": {
+      "vscode": [
+        "exe"
+      ],
+      "node": [
+        "exe",
+        "npm",
+        "npx"
+      ]
+    },
+    "warn_paths": [
+      "elevated_log"
+    ],
+    "protected_keys": [
+      "paths.root",
+      "paths.cli",
+      "paths.tools",
+      "paths.projects",
+      "paths.logs",
+      "paths.temp",
+      "jail.path",
+      "mcp_servers"
+    ]
+  },
+  "export": {
+    "scaffold_projects": [
+      "DevMCP",
+      "_template"
+    ],
+    "scaffold_tools": [
+      "UV",
+      "Python",
+      "Git"
+    ],
+    "ape_runtime": {
+      "path": "Tools/APE/python.com",
+      "source": "ahgamut/superconfigure",
+      "release_tag": "z0.0.65",
+      "asset": "pypack1.zip",
+      "url": "https://github.com/ahgamut/superconfigure/releases/download/z0.0.65/pypack1.zip",
+      "sha256": "a3242f1cde7476db93923760e51995296e0449c13ebb6537cc98f72c852acc2b",
+      "verified_version": "3.11.4",
+      "acquired": "2026-07-03"
+    }
+  },
+  "state": {
+    "initialized": true,
+    "last_check": "2026-07-03T15:11:51.011789",
+    "last_session": null,
+    "last_session_log": null,
+    "active_secrets": [],
+    "learning_mode": false,
+    "session_start_time": "2026-07-03T15:11:51.011789"
+  }
+}

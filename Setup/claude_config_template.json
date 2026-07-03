@@ -1,0 +1,39 @@
+﻿{
+  "mcpServers": {
+    "DevMCP": {
+      "command": "C:\\MoC-DEM\\Tools\\UV\\uv.exe",
+      "args": [
+        "run",
+        "--project",
+        "C:\\MoC-DEM\\Projects\\DevMCP",
+        "python",
+        "C:\\MoC-DEM\\Projects\\DevMCP\\mcp_server.py"
+      ],
+      "env": {
+        "MOC_DEM_ROOT": "C:\\MoC-DEM",
+        "UV_DATA_DIR": "C:\\MoC-DEM\\Tools\\UV\\data",
+        "UV_CACHE_DIR": "C:\\MoC-DEM\\Tools\\UV\\cache",
+        "UV_PYTHON_INSTALL_DIR": "C:\\MoC-DEM\\Tools\\Python\\managed",
+        "UV_PYTHON": "C:\\MoC-DEM\\Tools\\Python\\python.exe",
+        "TMP": "C:\\MoC-DEM\\Temp",
+        "TEMP": "C:\\MoC-DEM\\Temp"
+      }
+    }
+  },
+  "systemPrompt": "You are working inside the MoC-DEM (Mvrder of Crows Development Environment Manager). At the start of EVERY session, before doing anything else, call the DevMCP tool `get_session_brief` to load the current task, last known state, and next steps. This is mandatory — do not skip it. Always resolve paths from config.paths. Always append meaningful actions to Logbook.md. Update SESSION_BRIEF.md (LIVE section) before ending every session."
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

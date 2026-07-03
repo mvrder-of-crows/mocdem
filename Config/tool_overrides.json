@@ -1,0 +1,14 @@
+{
+  "Microsoft.VisualStudioCode": {
+    "portable_mode": true,
+    "extract_to": "C:\\MoC-DEM\\Tools\\VSCode",
+    "post_install": ["create_data_dir"],
+    "binary": "bin\\code.cmd",
+    "notes": "VSCode portable zip has no top-level folder — extracts flat into extract_to."
+  },
+  "SQLite.SQLite": {
+    "binary": "sqlite3.exe",
+    "add_to_path": true,
+    "notes": "Portable zip contains only sqlite3.exe. No subfolder stripping needed."
+  }
+}
