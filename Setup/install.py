@@ -425,9 +425,23 @@ def phase_extract(archive: Path, root: Path, pinned_root: str = DEFAULT_ROOT_WIN
 
 def phase_dirs(root: Path) -> None:
     header("Required directories and secrets")
+    # Runtime directories that are git-ignored (never committed) and not
+    # shipped in scaffold archives, so they must be created on every install
+    # or the first process that writes into them fails on a fresh machine.
     dirs = [
         root / "Temp",
         root / "Archives",
+        root / "Downloads",
+        # Logs tree -- observer sessions, background jobs, logbook rotation.
+        # None of these are in git or the scaffold archive; a fresh install
+        # has no Logs/ at all until something lazily creates it (or errors).
+        root / "Logs",
+        root / "Logs" / "sessions",
+        root / "Logs" / "jobs",
+        root / "Logs" / "logbooks",
+        # Projects/ explicitly (not merely as a side effect of Projects/VMs),
+        # plus the VM store which is export-excluded.
+        root / "Projects",
         root / "Projects" / "VMs",
         root / "Tools" / "UV" / "data",
         root / "Tools" / "UV" / "cache",

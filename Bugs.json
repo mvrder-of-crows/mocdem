@@ -1315,6 +1315,32 @@
       "resolve_before": null,
       "fixed_at": null,
       "fixed_note": null
+    },
+    {
+      "id": "BUG-104",
+      "title": "Playman-heartbeat CLI missing 'end' subcommand, breaks DevMCP:session_end(project=...)",
+      "severity": "LOW",
+      "tag": "LOW",
+      "area": "devtools",
+      "status": "open",
+      "description": "DevMCP:session_end(project=\"Playman\") fails with: \"Playman-heartbeat: error: argument command: invalid choice: 'end' (choose from beat, show, clear)\". DevMCP's session_end tool, when given a project name, shells out to that project's own heartbeat CLI expecting an 'end' subcommand to cleanly clear the interrupted-session flag, but Playman-heartbeat (src/devtools/heartbeat in the Playman project) only implements beat/show/clear. Repro: call DevMCP:session_end with project=\"Playman\" from any Playman working session. Effect is non-destructive (SESSION_BRIEF.md/heartbeat.json content is unaffected, since those are written separately via DevMCP:heartbeat/patch_file) but the next orient() for the project will show a spurious \"interrupted session\" warning since the clean-end flag never gets set.",
+      "fix_direction": "Either (a) add an 'end' subcommand to Playman-heartbeat's CLI (src/devtools/heartbeat) that mirrors what 'clear' does but is semantically the clean-session-end path DevMCP:session_end expects, or (b) update DevMCP:session_end's project-mode implementation to call 'clear' instead of 'end' when shelling out to a project's own heartbeat CLI, matching the subcommands Playman-heartbeat actually exposes. Check whether other sub-projects' heartbeat CLIs have the same gap (this is likely a generic project-devtools-scaffold issue, not Playman-specific) -- if so fix at the scaffold/template level so future projects don't inherit the same mismatch.",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
+    },
+    {
+      "id": "BUG-105",
+      "title": "Playman-heartbeat CLI not resolving via run_command / not on PATH inside jail",
+      "severity": "LOW",
+      "tag": "LOW",
+      "area": "devtools",
+      "status": "open",
+      "description": "Attempted `Playman-heartbeat clear` via DevMCP:run_command as a fallback after BUG-104's session_end failure, and got: \"'Playman-heartbeat' is not recognized as an internal or external command, operable program or batch file.\" So even directly invoking the CLI by name from a plain shell command inside the jail doesn't work, despite DevMCP:heartbeat(project=\"Playman\") and other project-scoped tools apparently being able to reach it successfully through some other invocation path. Repro: from any MoC-DEM session, run DevMCP:run_command(command=\"Playman-heartbeat clear\"). Suggests the CLI entry point isn't actually installed/exposed on PATH the way a person would expect if they tried to run it directly, and that DevMCP's project-scoped tools (heartbeat, orient, get_session_brief) must be invoking it some other way (e.g. `uv run` in the project's venv, or python -m against a specific script path) that isn't documented/discoverable.",
+      "fix_direction": "Find out how DevMCP's project-scoped tools (heartbeat/orient/get_session_brief with project=...) actually invoke Playman-heartbeat under the hood (likely `uv run` inside the Playman venv, or a direct script path rather than a PATH-resolved command name), and either (a) actually install/expose Playman-heartbeat as a real PATH entry inside the jail shell environment so `run_command` can call it directly like the memory's CLI docs imply, or (b) document the real invocation incantation in Playman's SESSION_BRIEF/README so agents don't waste a call assuming it's a bare PATH command. Related to BUG-104 -- fixing that bug's root cause (aligning DevMCP:session_end's project-mode subcommand with what actually gets invoked) may also surface the correct invocation path for this one.",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
     }
   ]
 }
