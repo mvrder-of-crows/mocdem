@@ -14,7 +14,10 @@ secrets/
 Tools/
 
 # --- User projects: each has its own repo / lifecycle ---
-Projects/
+Projects/*
+# Exception: DevMCP is environment infrastructure (the MCP server), not a
+# user project -- it's a submodule (mocdem-devmcp), tracked like CLI/.
+!Projects/DevMCP
 
 # --- Archives: exports, snapshots, installer .com/.exe/.zip ---
 Archives/
