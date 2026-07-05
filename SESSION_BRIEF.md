@@ -103,8 +103,94 @@ manifest content. Ever.
 
 ---
 
-**Active step:** Step 34 — APE Cross-Platform Installer. **Phase 3 Windows leg COMPLETE. Next: Phase 3 fedora VM leg.**
+**Active step:** Step 34 — APE Cross-Platform Installer. **Phase 3 fedora VM leg: installer run succeeded end-to-end; BUG-96 (CRLF launcher bug) found, fixed, and live-verified on the VM. Next: finish Phase 3 (tool-download stub audit) then write export.md docs.**
 Step file: `Docs\development\roadmap\step-34-ape-cross-platform-installer.md`
+
+**Last updated: 2026-07-05 (session continued after interruption).**
+Sensei booted the fedora VM and ran the `.com` installer interactively — full
+success: Python 3.12.13 (linux-x86_64-gnu) installed via uv, git identity
+set, CLI + DevMCP `uv sync`'d. Confirms the whole POSIX bootstrap path.
+
+**Real bug found + fixed (BUG-96, reopened then re-closed with actual
+verification this time):** `source ./startdev.sh` failed on the VM with
+`syntax error near unexpected token $'{\r''`. The 2026-06-30 "fix" only
+verified the *generated* root startdev.sh (forced LF by install.py); it never
+checked `CLI/ci/startdev.sh`, the committed logic file the wrapper sources —
+that file had 209 CRLF line endings (Windows checkout, no line-ending
+policy). Fixed: rewrote both files to LF; added `CLI/.gitattributes` forcing
+`*.sh` → LF (and `*.ps1`/`*.bat`/`*.cmd` → CRLF) to prevent recurrence.
+Committed + pushed (`d55336d`). **Live re-verified on the actual VM** (not
+just Windows-side byte checks) via a paramiko push: zero CR bytes remain,
+`bash -n` syntax-clean, `source ./startdev.sh` completes end-to-end — env
+vars, PATH, mocdem/mcd functions, preflight check, graceful watcher
+degradation all working. BUG-96 marked fixed in Bugs.json with this note.
+
+**Second bug found in the same session, same commit:** `test_install_py.py`
+gained `TestMainOrdering` — pins that `phase_extract()` must run before
+`load_versions()`/`load_sources()`, since on a genuine fresh APE extraction
+`Setup/scaffold_versions.json`/`scaffold_sources.json` don't exist until
+extraction unpacks them. Was masked before because standalone verification
+ran against an already-extracted tree. (This test file diff was already
+staged when this session picked up — verified and committed together with
+the CRLF fix; full suite 1174 passed / 3 skipped, ruff clean, contract clean.)
+
+**LESSON (carry-forward, same class as the BUG-69 lesson above):** a fix is
+not verified just because *a* file involved is checked — verify the file
+that's actually executed at runtime, and verify on the real target platform,
+not just via static checks on the dev host.
+
+**Update, same session (screenshot from live VM run):** the banner rendered
+correctly and `mocdem check` ran (BUG-96 defect genuinely gone — no CRLF
+crash), but the check itself showed W001/W002/W003/W004 all FAIL (python,
+uv, git, secrets/.gitignore) despite the install log confirming all four
+were installed/present correctly. Diagnosed via a fresh paramiko pull of the
+VM's actual `config.json`: **new bug, filed as BUG-110** (open, MEDIUM,
+NOT YET FIXED). Root cause: `Setup/install.py`'s `update_config_path()` only
+rewrites the root-path token; every other path field in config.json still
+has Windows backslash separators, and `tools.python.exe`/`tools.uv.exe`/
+`tools.git.exe` still point at Windows-only exe names/dirs (e.g.
+`cpython-3.12.13-windows-x86_64-none` vs. the real installed
+`cpython-3.12.13-linux-x86_64-gnu`). This is the same class of gap as
+BUG-96 itself: the Phase 3 "path-rewrite verified" claim was true for a
+synthetic fixture, false for the real archived config.json's tool-specific
+fields. Two fix directions scoped in BUG-110 (backslash normalization pass
++ having phase_python/phase_uv/phase_git write their own resolved exe paths
+post-install instead of relying on template rewrite). Not fixed yet —
+needs a design call (string-rewrite patch vs. proper re-resolution) before
+implementing; flagged to the user rather than patched unilaterally.
+
+**Update, same session (user caught two more gaps I missed on first pass):**
+1. **BUG-111** (filed) — no platform-aware filtering anywhere in the scaffold
+   pipeline. `export.py`'s `_should_include()` only filters by `Tools/`/
+   `Projects/` folder names, never by OS/extension — `startdev.ps1`,
+   `MoC-DEM.bat`, `watcher_start.bat` all shipped into the Linux scaffold
+   alongside the correct `startdev.sh`. Same gap: `check.py`'s W000 winget
+   check has no `sys.platform` gate at all (unlike W010-W012's ACL checks,
+   which ARE correctly platform-gated via security_provider.py's
+   NotImplementedError branch — that part is working as designed, not a bug).
+2. **BUG-112** (filed) — the scaffold export also ships the *exporting
+   host's own private dev-history files* into every fresh install: on the
+   fedora VM target, `Bugs.json` (201KB, full host bug tracker),
+   `Logbook.md` (11.5MB!, host's entire session logbook), and
+   `SESSION_BRIEF.md` (47KB, host's own current task/roadmap state) all
+   landed unmodified. Confusing (bugs marked "fixed" were only verified on
+   the original Windows host, not the new target) and pure bloat (11MB
+   logbook on a fresh install). Root cause: `fs.export_exclude` in
+   config.json never lists these files, and there's no scaffold-specific
+   override. Needs a design call: is `mocdem export scaffold` meant to be a
+   clean fresh-install path (exclude these), or intentionally a
+   continuity/handoff snapshot like Step 26/32's tools (keep them, but on a
+   different code path from "fresh install for a new platform")?
+
+**Open bug count for Step 34 Phase 3, in priority order to consider:**
+- BUG-110 (config.json path-rewrite: backslashes + Windows tool-exe paths survive on POSIX) — narrow, mechanical fix.
+- BUG-111 (no platform-aware file/check filtering) — foundational; likely the root cause class that BUG-110 and the .ps1/.bat leakage both stem from.
+- BUG-112 (host dev-history files leak into every scaffold) — separate axis (data/privacy/bloat, not platform-format), needs a product-intent decision before implementing.
+None of these are fixed yet. BUG-96 is the only one of the four fedora-VM-session findings that's genuinely fixed and live-verified.
+
+**Next action:** awaiting user direction on which of BUG-110/111/112 to
+tackle first, and on BUG-112's design question (clean-scaffold vs.
+continuity-snapshot intent) before implementing anything for it.
 
 **Last updated:** 2026-07-03 — Phase 3 Windows leg complete. Built the real
 installer (`mocdem export scaffold --ape` → 1.7 MB zip + 47.7 MB `.com`;

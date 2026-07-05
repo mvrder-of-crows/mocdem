@@ -153,6 +153,88 @@ def update_config_path(file_path: Path, old_root: str, new_root: str) -> None:
         warn(f"Could not rewrite {file_path.name}: {exc}")
 
 
+def _load_config(root: Path) -> Optional[dict]:
+    config_path = root / "config.json"
+    if not config_path.exists():
+        return None
+    try:
+        return json.loads(config_path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return None
+
+
+def _save_config(root: Path, cfg: dict) -> None:
+    (root / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+
+def normalize_path_separators(root: Path) -> None:
+    """
+    BUG-110: on POSIX targets, config.json/jail.json can still contain
+    backslash path separators left over from a Windows-built export
+    template. update_config_path() only swaps the *root* token itself
+    (e.g. 'C:\\MoC-DEM' -> '/home/x/MoC-DEM') -- it never touches the
+    separator between the new root and whatever followed it, so a value
+    like 'C:\\MoC-DEM\\Tools' becomes '/home/x/MoC-DEM\\Tools': the root
+    is correctly forward-slashed but the trailing '\\Tools' survives
+    untouched, and Path(...).exists() then fails on POSIX because the
+    backslash is treated as a literal filename character, not a separator.
+
+    Every string value in config.json/jail.json's schema is a filesystem
+    path, a URL, or plain descriptive text -- none legitimately contain a
+    literal backslash on POSIX -- so walking the parsed JSON structure and
+    replacing '\\' with '/' in every string leaf is safe here. This does
+    NOT touch startdev.ps1 / watcher_start.bat / claude_config_template.json,
+    which are Windows-only artifacts never read on POSIX.
+    """
+    if not is_posix():
+        return
+
+    def _walk(node):
+        if isinstance(node, dict):
+            return {k: _walk(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [_walk(v) for v in node]
+        if isinstance(node, str):
+            return node.replace("\\", "/")
+        return node
+
+    for name in ("config.json", "jail.json"):
+        path = root / name
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except Exception as exc:
+            warn(f"Could not parse {name} for path normalization: {exc}")
+            continue
+        try:
+            path.write_text(json.dumps(_walk(data), indent=2), encoding="utf-8")
+        except OSError as exc:
+            warn(f"Could not write normalized {name}: {exc}")
+
+
+def _update_config_tool_paths(root: Path, updates: dict) -> None:
+    """
+    BUG-110: merge actually-resolved tool paths into config.json's 'tools'
+    section after a phase installs (or finds) a tool, so config.json
+    reflects what is REALLY on disk on this platform rather than whatever
+    a Windows-built export template guessed (wrong separators, wrong
+    platform triple in managed-Python's directory name, etc). Safe to call
+    on any platform -- on Windows this just re-confirms already-correct
+    values.
+    """
+    cfg = _load_config(root)
+    if cfg is None:
+        return
+    tools_cfg = cfg.setdefault("tools", {})
+    for tool, fields in updates.items():
+        tools_cfg.setdefault(tool, {}).update(fields)
+    try:
+        _save_config(root, cfg)
+    except OSError as exc:
+        warn(f"Could not update config.json tool paths for {list(updates)}: {exc}")
+
+
 # ---------------------------------------------------------------------------
 # Archive extraction (long-path safe on Windows)
 # ---------------------------------------------------------------------------
@@ -415,6 +497,9 @@ def phase_extract(archive: Path, root: Path, pinned_root: str = DEFAULT_ROOT_WIN
         for f in rewrite_targets:
             update_config_path(f, pinned_root, str(root))
         ok(f"All paths rewritten from '{pinned_root}' to '{root}'")
+        if is_posix():
+            normalize_path_separators(root)
+            ok("Backslash path separators normalized for POSIX (BUG-110)")
     else:
         ok("Default root confirmed -- no path rewriting needed")
 
@@ -489,6 +574,7 @@ def phase_uv(root: Path, versions: dict, sources: dict) -> Optional[Path]:
     if uv.exists():
         rc, ver = _run_capture([str(uv), "--version"])
         ok(f"UV already present: {ver}")
+        _update_config_tool_paths(root, {"uv": {"exe": str(uv)}})
         return uv
 
     warn("UV not found in bundle -- downloading now (required).")
@@ -535,6 +621,7 @@ def phase_uv(root: Path, versions: dict, sources: dict) -> Optional[Path]:
 
     if uv.exists():
         ok(f"UV installed to {uv}")
+        _update_config_tool_paths(root, {"uv": {"exe": str(uv)}})
         return uv
     fail("UV installation failed. MoC-DEM cannot continue without UV.")
     return None
@@ -543,6 +630,22 @@ def phase_uv(root: Path, versions: dict, sources: dict) -> Optional[Path]:
 # ---------------------------------------------------------------------------
 # Phase 4: Managed Python via uv
 # ---------------------------------------------------------------------------
+
+def _find_managed_python(managed_dir: Path) -> Optional[Path]:
+    """
+    Locate the actual installed managed-Python executable under managed_dir.
+
+    uv names the install directory after the real platform triple (e.g.
+    cpython-3.12.13-linux-x86_64-gnu vs. cpython-3.12.13-windows-x86_64-none)
+    -- this is only known after uv actually installs it, and can differ from
+    whatever a Windows-built export template guessed. See BUG-110.
+    """
+    if not managed_dir.exists():
+        return None
+    rel = "python.exe" if is_windows() else "bin/python3"
+    candidates = sorted(managed_dir.glob(f"cpython-*/{rel}"))
+    return candidates[-1] if candidates else None
+
 
 def phase_python(root: Path, uv: Path, versions: dict) -> None:
     header("Python")
@@ -553,10 +656,29 @@ def phase_python(root: Path, uv: Path, versions: dict) -> None:
 
     step(f"Installing managed Python ({target}) via uv...")
     info("This downloads ~21 MB and may take 1-2 minutes -- please wait...")
+    managed_dir = root / "Tools" / "Python" / "managed"
     env = os.environ.copy()
-    env["UV_PYTHON_INSTALL_DIR"] = str(root / "Tools" / "Python" / "managed")
+    env["UV_PYTHON_INSTALL_DIR"] = str(managed_dir)
     _run([str(uv), "python", "install", target], env=env)
     ok("Managed Python installed")
+
+    # Re-resolve the real exe path uv just installed -- never trust a
+    # Windows-built template's tools.python.exe on a different platform
+    # (BUG-110: wrong platform triple + backslash separators otherwise
+    # survive into config.json unchanged).
+    python_exe = _find_managed_python(managed_dir)
+    if python_exe and python_exe.exists():
+        ok(f"Managed Python resolved at {python_exe}")
+        _update_config_tool_paths(root, {
+            "python": {
+                "exe": str(python_exe),
+                "managed_exe": str(python_exe),
+                "managed_dir": str(managed_dir),
+            }
+        })
+    else:
+        warn("Could not locate the managed Python executable after install -- "
+             "config.json's tools.python.exe may still point at a stale/template path (BUG-110).")
 
 
 # ---------------------------------------------------------------------------
@@ -579,6 +701,7 @@ def phase_git(root: Path, versions: dict, sources: dict) -> Optional[Path]:
         if git:
             rc, ver = _run_capture([git, "--version"])
             ok(f"System git found: {ver}")
+            _update_config_tool_paths(root, {"git": {"exe": git}})
             return Path(git)
         warn("git not found on PATH.")
         info("TODO (POSIX): Install git via your package manager:")
@@ -593,6 +716,7 @@ def phase_git(root: Path, versions: dict, sources: dict) -> Optional[Path]:
     if git_exe.exists():
         rc, ver = _run_capture([str(git_exe), "--version"])
         ok(f"Git already present: {ver}")
+        _update_config_tool_paths(root, {"git": {"exe": str(git_exe)}})
         return git_exe
 
     warn("Git not found in bundle -- downloading now (required).")
@@ -615,6 +739,7 @@ def phase_git(root: Path, versions: dict, sources: dict) -> Optional[Path]:
 
     if git_exe.exists():
         ok(f"Git installed to {git_dir}")
+        _update_config_tool_paths(root, {"git": {"exe": str(git_exe)}})
         return git_exe
     fail("Git extraction failed. Place PortableGit manually into Tools/Git/.")
     return None
@@ -874,14 +999,22 @@ def main(
     root = detect_root(archive)
     print_banner(root)
 
-    # Phase 0: version/source manifests
+    # Phase 1: Extract + path rewrite (only when archive is present).
+    # MUST run before loading Setup/*.json -- on a fresh APE install the
+    # Setup/ directory does not exist until extraction unpacks it. Loading
+    # the version/source manifests first (as an earlier revision did) made
+    # load_versions()/load_sources() always read nothing on a clean machine,
+    # silently dropping version pinning and per-OS download URLs and then
+    # failing phase_uv on every platform where UV wasn't already bundled.
+    # Surfaced by the Step 34 fedora VM leg (a true fresh extraction);
+    # masked on Windows because prior runs used an already-extracted tree.
+    if archive is not None:
+        phase_extract(archive, root)
+
+    # Phase 0: version/source manifests (now that Setup/ exists on disk)
     header("Version manifests")
     versions = load_versions(root)
     sources  = load_sources(root)
-
-    # Phase 1: Extract + path rewrite (only when archive is present)
-    if archive is not None:
-        phase_extract(archive, root)
 
     # Phase 2: Dirs + secrets
     phase_dirs(root)

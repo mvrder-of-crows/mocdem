@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "description": "Mvrder of Crows Development Environment Manager",
     "created": "2026-05-31",
-    "last_updated": "2026-07-04"
+    "last_updated": "2026-07-05"
   },
   "paths": {
     "root": "C:\\MoC-DEM",
@@ -362,11 +362,11 @@
   },
   "state": {
     "initialized": true,
-    "last_check": "2026-07-04T05:11:25.078787",
+    "last_check": "2026-07-05T21:01:59.065268",
     "last_session": null,
     "last_session_log": null,
     "active_secrets": [],
     "learning_mode": false,
-    "session_start_time": "2026-07-04T05:11:25.081795"
+    "session_start_time": "2026-07-05T21:01:59.067268"
   }
 }
