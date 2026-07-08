@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "description": "Mvrder of Crows Development Environment Manager",
     "created": "2026-05-31",
-    "last_updated": "2026-07-05"
+    "last_updated": "2026-07-08"
   },
   "paths": {
     "root": "C:\\MoC-DEM",
@@ -179,7 +179,11 @@
       "Expotest",
       "Zz",
       "Playman",
-      "OlympicArena"
+      "OlympicArena",
+      "Crow",
+      "Lakute",
+      "Oshey",
+      "Oshey-mobile"
     ],
     "user": [
       "Calculator",
@@ -362,11 +366,11 @@
   },
   "state": {
     "initialized": true,
-    "last_check": "2026-07-05T21:01:59.065268",
+    "last_check": "2026-07-08T21:39:48.687551",
     "last_session": null,
     "last_session_log": null,
     "active_secrets": [],
     "learning_mode": false,
-    "session_start_time": "2026-07-05T21:01:59.067268"
+    "session_start_time": "2026-07-08T21:39:48.714358"
   }
 }
