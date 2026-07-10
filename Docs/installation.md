@@ -128,6 +128,64 @@ If "All critical checks passed" is shown, the environment is ready to use.
 
 ---
 
+## Linux / macOS (APE installer)
+
+Windows uses `install.ps1` as described above. Linux and macOS use a
+different bootstrap: a single cross-platform `.com` file (see
+[Export: `--ape`](commands/export.md#cross-platform-installer---ape)),
+built via `mocdem export scaffold --ape` on a Windows host and produced by
+`Setup/install.py` at extraction time.
+
+```bash
+chmod +x MoC-DEM-installer.com
+./MoC-DEM-installer.com
+```
+
+The same `.com` archive is used on every platform — there is no separate
+Linux/macOS build. `install.py` detects the real target platform once
+(`platform.system()`, never `sys.platform` — Cosmopolitan's APE runtime
+reports `sys.platform='linux'` even when actually running on Windows) and
+writes only that platform's files to disk. Nothing meant for another
+platform is ever written and then cleaned up.
+
+**What lands on a Linux/macOS target (Step 35):**
+
+| File | Purpose |
+|---|---|
+| `startdev.sh` | Session launcher — must be **sourced**, not executed: `source ./startdev.sh` |
+| `MoC-DEM.desktop` (Linux only) | Double-click launcher for file managers — opens a terminal and sources `startdev.sh` |
+| `MoC-DEM.command` (macOS only) | Double-click launcher — macOS Finder runs executable `.command` files in Terminal.app automatically |
+
+No `startdev.ps1`, `MoC-DEM.bat`, or `watcher_start.bat` are written on
+Linux/macOS targets — those are Windows-only and never touch a non-Windows
+extraction. `MoC-DEM.desktop`/`MoC-DEM.command` are new as of Step 35
+(closes BUG-116) — a `.com` built before Step 35 won't have a double-click
+launcher on Linux/macOS at all, only `startdev.sh`.
+
+After extraction:
+
+```bash
+cd ~/MoC-DEM          # or your chosen install directory
+source ./startdev.sh
+mocdem check
+```
+
+`mocdem check`'s W000 (winget) row is **omitted entirely** on Linux/macOS —
+not a PASS, WARN, SKIP, or N/A row, just absent from the table, and `winget`
+is never invoked. winget is Windows-only infrastructure with no equivalent
+on Linux/macOS, so nothing is checked or reported for it here at all.
+
+**Known limitations on Linux/macOS:**
+- No macOS hardware has been available for live verification — the
+  `.command` launcher is implemented per the same platform branch as Linux
+  but is unverified on real macOS, the same caveat Step 34 noted for ARM64.
+- Claude Desktop integration (Phase 9/10 above) is Windows-only for v1 —
+  on Linux/macOS you're shown the config template path to copy manually.
+- The APE loader writes a small `~/.ape-*` file (~9 KB) on first run. This
+  is expected, one-time-per-user, and non-destructive.
+
+---
+
 ## Known limitations
 
 - VSCode portable data mode (settings stored inside the MoC-DEM root) requires

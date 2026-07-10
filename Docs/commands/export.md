@@ -71,6 +71,65 @@ mocdem export --projects MyApp               # selective
 mocdem export --with-projects --skip-projects TestNode  # all except TestNode
 ```
 
+### Cross-platform installer (`--ape`)
+
+```
+mocdem export scaffold --ape
+mocdem export scaffold --ape --out MyInstaller.com
+```
+
+Requires `mocdem jail unlock` first (elevated, interactive) — the export
+aborts if `elevated.py` is ACL-locked. Re-lock afterward with
+`mocdem jail lock`.
+
+Produces a `.com` file: a single Actually Portable Executable (APE, via
+`python.com`) that boots and installs identically on **Windows, Linux, and
+macOS** — one archive, no per-platform builds. Rename to `.exe` on Windows if
+preferred; on Linux/macOS, `chmod +x` and run directly.
+
+**Per-platform launcher set (Step 35).** The `.com` embeds one universal
+archive, but `install.py` resolves the real target platform once at
+extraction time and writes **only** that platform's launcher files to disk —
+nothing for another platform ever touches the extracted tree:
+
+| Target platform | Launcher files written |
+|---|---|
+| Windows | `startdev.ps1`, `MoC-DEM.bat`, `watcher_start.bat` |
+| Linux | `startdev.sh`, `MoC-DEM.desktop` |
+| macOS | `startdev.sh`, `MoC-DEM.command` |
+
+`MoC-DEM.desktop` and `MoC-DEM.command` are new artifacts introduced by Step
+35 (closing BUG-116) — a double-click entry point for Linux/macOS matching
+what `MoC-DEM.bat` already provided on Windows. If you've extracted a `.com`
+built before Step 35, you won't have these; re-extract a current build to
+get them. `mocdem check`'s W000 (winget) row is **omitted entirely** on
+non-Windows targets — no PASS/WARN/N-A row, no trace in the table at all,
+and `winget` is never invoked. winget is Windows-only infrastructure with
+no equivalent concept on Linux/macOS, so any row for it — even "N/A" —
+would misrepresent something that doesn't apply as something that was
+checked and found absent.
+
+See [Installation](../installation.md#linux--macos-ape-installer) for the
+Linux/macOS install walkthrough.
+
+### `--with-history` / `--continuity`
+
+```
+mocdem export scaffold --with-history
+mocdem export scaffold --ape --with-history
+```
+
+`mocdem export scaffold` is a **clean fresh-install path by default**
+(BUG-112): this host's own `Bugs.json`, `Logbook.md`, and `SESSION_BRIEF.md`
+are excluded, since bugs marked "fixed" in them were only ever verified on
+the original host, and `Logbook.md` alone can be several MB. Pass
+`--with-history` (alias `--continuity`) to opt back into the old
+continuity-snapshot behaviour — bundling those three files in — for a
+handoff/backup to yourself rather than a distribution export meant for
+someone else's machine. `mocdem handoff` (Step 32) and
+`mocdem snapshot`/`restore` (Step 26) are untouched by this flag entirely;
+continuity is their whole point regardless.
+
 ---
 
 ## Snapshot & Restore

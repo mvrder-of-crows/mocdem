@@ -21,6 +21,7 @@ Suppress a code: `mocdem ignore add W0xx`
 | **Checks** | winget (Windows Package Manager) is available |
 | **Status on fresh install** | PASS |
 | **If WARN/FAIL** | Install winget from the Microsoft Store or the winget GitHub releases |
+| **On Linux/macOS** | Row is omitted entirely — not checked, not shown, `winget` never invoked |
 
 ---
 

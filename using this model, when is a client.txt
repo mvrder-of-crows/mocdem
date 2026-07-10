@@ -1,0 +1,1 @@
+using this model, when is a client allowed to request refund, when the whole job expires or what? is there a safe measure in place that stops a client from requesting refund when a job is ongoing or even worse,S after completed?
