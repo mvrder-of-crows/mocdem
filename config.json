@@ -269,7 +269,10 @@
       "Archives",
       "Exports",
       "Temp",
-      "Logs"
+      "Logs",
+      ".pytest_cache",
+      ".ruff_cache",
+      "pytest-cache-files-*"
     ],
     "skip_contents": [
       "Archives",
@@ -366,11 +369,11 @@
   },
   "state": {
     "initialized": true,
-    "last_check": "2026-07-11T09:49:12.447083",
+    "last_check": "2026-07-11T10:55:50.985753",
     "last_session": null,
     "last_session_log": null,
     "active_secrets": [],
     "learning_mode": false,
-    "session_start_time": "2026-07-11T09:49:12.486032"
+    "session_start_time": "2026-07-11T10:55:50.985753"
   }
 }
