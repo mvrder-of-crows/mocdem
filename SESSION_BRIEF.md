@@ -1,3 +1,51 @@
+**Update (2026-07-11):** Step 36 (POSIX Portability & Full Bug Sweep)
+Phases 1-2 complete and committed. Session opened by discovering ~15 files
+of genuinely verified prior-session work sitting uncommitted (BUG-117/
+119/120/121/112, Step 35) -- committed separately first (7e930a2) so
+nothing was at risk of loss; BUG-117 was found already-fixed in that diff
+and marked accordingly.
+
+Phase 1 (572b8bf / cea405b): BUG-133 (root cause: export.py's scaffold
+manifest filter bundled the entire Tools/manifests/ dir instead of
+mandatory-only), BUG-131 (symptom: restore() now intersects against the
+snapshot's captured config.json tools section), BUG-128 (TREE.md excluded
+from scaffolds, always native-regenerated), BUG-129 (scoop-bucket excluded
+as a source entirely on non-Windows -- confirmed live that patching just
+the bin field was insufficient), BUG-132 (stale cross-platform tool
+entries scrubbed post-extraction). BUG-111/116 confirmed already fully
+implemented from Step 35 -- no code needed, moved to Phase 5 verify-only.
+
+Phase 2 (6832967 / 9eec069): BUG-115 (Sensei chose option (a) -- sudo -n
+chattr fallback, non-interactive flag mandatory), BUG-134 (jail.py now
+sources icacls/chattr terminology from the active SecurityProvider instead
+of hardcoding "icacls"), BUG-130 (proxy.py's GIT_SSH_COMMAND ssh-binary
+resolution now branches POSIX via shutil.which instead of a Git-for-
+Windows-only path derivation), BUG-118 (elevated.verify_password() +
+`mocdem elevated-password verify` -- elevated.py itself is software-write-
+blocked for any agent regardless of jail lock state, so Sensei applied
+this one manually via a staged-file handoff, same pattern as BUG-103/122).
+
+Jail is currently UNLOCKED (Sensei unlocked it for the elevated.py edit).
+Deliberately left unlocked through the rest of Step 36 -- BUG-136 (Phase 4)
+needs its own deliberate stop-then-lock repro anyway, so one final lock
+pass at the end covers both. `mocdem contract`'s 3 current SECURE
+violations (jail.json/elevated.py unlocked) are expected and not a
+regression.
+
+Several DevMCP server hangs this session were confirmed by Sensei to be
+wifi-related, not BUG-136 recurrences -- noted and dismissed, not logged
+as new BUG-136 data points.
+
+Full suite: 1296 passed, 3 skipped, 1 expected environmental failure
+(test_verify.py's contract check correctly reflects the unlocked jail).
+Ruff: all checks passed.
+
+Next: Phase 3 (test-suite POSIX portability: BUG-114 fixable now,
+BUG-126/127 need a live VM traceback, not code yet), then Phase 4
+(BUG-117 already fixed this session, BUG-125, BUG-136), then Phase 5
+(Fedora VM live verification -- needs Sensei).
+Step file: `Docs\development\roadmap\step-36-posix-portability-and-bug-sweep.md`
+
 **Update (2026-07-08):** BUG-119 and BUG-120 fixed and verified this
 session (both were pending items from the 2026-07-08 interrupted session's
 heartbeat). BUG-119's fix (python.json scaffold.files declares src/main.py;
