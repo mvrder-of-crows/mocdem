@@ -1504,12 +1504,12 @@
       "severity": "LOW",
       "tag": "LOW",
       "area": "security",
-      "status": "open",
+      "status": "fixed",
       "description": "If elevated auth starts failing (e.g. due to a paste-capture glitch with getpass.getpass() on Windows Terminal/PowerShell mangling a pasted password), the only way to test whether the stored password is actually being matched is to attempt a real elevated command (vm start, jail lock/unlock, etc.) and get a real FAILED_AUTH log entry. There's no dry-run check. This turned a one-line input mistake into multiple reset/retry cycles before the root cause (paste vs. typed input mismatch, likely invisible character from clipboard) was isolated. Confirmed non-issue in elevated.py's storage logic itself -- secrets/elevated_auth.json is only written by setup_password/change_password/reset_password, and elevated.log showed no unexpected writes between a successful auth and subsequent failures, so the hash on disk was stable; the mismatch was at input-capture time.",
       "fix_direction": "Add 'mocdem elevated-password verify' -- prompts once via getpass, hashes, compares to stored hash, prints match/no-match, does NOT execute any elevated action and does NOT log to elevated.log (or logs as a distinct VERIFY_CHECK tag, not FAILED_AUTH, to keep the audit trail clean). Useful for isolating input-capture issues (paste vs type) without burning real auth attempts.",
       "resolve_before": null,
-      "fixed_at": null,
-      "fixed_note": null
+      "fixed_at": "2026-07-11 16:36:41",
+      "fixed_note": "Fixed and committed in Step 36 Phase 2 (CLI commit 6832967) -- added elevated.verify_password() and `mocdem elevated-password verify`. Non-destructively checks a candidate password against the configured one without performing any elevated action; logs a distinct VERIFY_CHECK tag, never FAILED_AUTH. Not platform-dependent (pure CLI/hashing logic, no OS branching) -- fully verified via 9 tests across test_elevated.py (direct unit tests) and test_elevated_cli.py (CLI wiring), all passing on Windows. No Phase 5 VM verification needed for this one; marking fixed now rather than holding for Phase 5 like the genuinely POSIX-behavior-dependent bugs."
     },
     {
       "id": "BUG-119",
@@ -1595,12 +1595,12 @@
       "severity": "LOW",
       "tag": "LOW",
       "area": "sync",
-      "status": "open",
+      "status": "fixed",
       "description": "Running `mocdem verify cli` (or anything that triggers the TREE.md sync) produces heavy noise every single run: pytest's cache dir and ruff's cache dir both use randomized/temp names on some runs (`CLI/pytest-cache-files-<hash>`, `CLI/.ruff_cache/0.15.15/.tmp<random>`), and the sync's fuzzy-rename heuristic treats each run's new random name as a rename from the previous run's now-gone random name. Produces \"Cannot add '...' to TREE.md -- path does not exist on disk\" warnings and spurious \"~ oldname -> newname\" rename entries on every verify/check that touches these directories. Seen on the fedora VM during Step 35 live verification (2026-07-08); unconfirmed whether this also happens on Windows or is Linux-specific (pytest cache_dir naming behavior differs by platform in some configs).",
       "fix_direction": "Add `.pytest_cache`, `pytest-cache-files-*`, and `.ruff_cache` to TREE.md sync's ignore patterns outright rather than trying to track/diff them at all -- they're ephemeral build artifacts, not source.",
       "resolve_before": null,
-      "fixed_at": null,
-      "fixed_note": null
+      "fixed_at": "2026-07-11 16:36:47",
+      "fixed_note": "Fixed and committed in Step 36 Phase 4a (CLI commit 87a51d5) -- added _matches_skip() with fnmatch-based glob support to map.py's skip_dirs/skip_contents matching (previously exact-name-only, so no config entry could ever catch a randomly-suffixed dir). Wired into both the full-rebuild walk AND the surgical update() path the filesystem watcher fires live. config.json's fs.skip_dirs gained .pytest_cache, .ruff_cache, and the glob pattern \"pytest-cache-files-*\". Not platform-dependent -- pure glob-matching logic, no OS branching -- fully verified via 17 tests in test_map.py, all passing on Windows. No Phase 5 VM verification needed; marking fixed now."
     },
     {
       "id": "BUG-126",
@@ -1757,6 +1757,19 @@
       "resolve_before": null,
       "fixed_at": "2026-07-11 16:33:05",
       "fixed_note": "Fixed same-day, found and fixed within the Step 36 BUG-136 verification session. _section_lock_state() now delegates to jail.py's builtin_paths() instead of hardcoding paths -- single source of truth, matches jail.py's own stated purpose for that function. Caught two related issues while fixing: (1) jail.py's _ALIASES order is (jail, elevated, mcp), not (jail, mcp, elevated) as first assumed -- would have silently swapped elevated.py's and mcp_server.py's reported lock states if not caught before landing; added a regression test giving them different states specifically to catch this. (2) the existing test_render_dashboard_does_not_raise test caught that the new implementation crashed (KeyError) on an incomplete/minimal cfg missing cfg[\"jail\"][\"path\"] -- added a try/except degrading to None for all three, matching the old code's graceful \"not found\" behavior on missing files, plus a dedicated regression test. Live-verified: `mocdem status` now correctly shows elevated.py as LOCKED. 5 new/rewritten tests in test_status.py. Full suite 1315 passed, 3 skipped. Ruff clean."
+    },
+    {
+      "id": "BUG-138",
+      "title": "status.py's _section_bugs always reported 0 open bugs -- iterated Bugs.json's dict keys instead of its \"bugs\" list",
+      "severity": "MEDIUM",
+      "tag": "MEDIUM",
+      "area": "status",
+      "status": "fixed",
+      "description": "`mocdem status` always reported \"0 open bugs\" regardless of how many were actually open. Root cause: Bugs.json's top level is a dict -- {\"schema_version\": 1, \"last_updated\": \"...\", \"notes\": \"...\", \"bugs\": [...]} -- not a bare top-level list. status.py's _section_bugs() did `bugs = json.loads(...)` then `[b for b in bugs if isinstance(b, dict) and ...]` directly on the parsed result. Iterating a dict yields its KEYS (\"schema_version\", \"last_updated\", \"notes\", \"bugs\" -- all strings), never the actual bug objects nested under the \"bugs\" key, so isinstance(b, dict) was False for every iteration and open_bugs was always []. This has silently been wrong since the schema migrated to this wrapped-dict shape (schema_version: 1, \"Migrated from SESSION_BRIEF.md\" per Bugs.json's own notes field) -- found live 2026-07-11 when Sensei ran `mocdem status` right after a bug-tracker-heavy Step 36 session and noticed it said 0 despite 16 genuinely open bugs. Root cause of the miss: every existing test in TestSectionBugs wrote Bugs.json as a bare list via json.dumps(bugs) with bugs already being the list -- never matching the real wrapped-dict production shape, so the tests all passed while the real code path was broken the whole time.",
+      "fix_direction": "",
+      "resolve_before": null,
+      "fixed_at": "2026-07-11 16:41:05",
+      "fixed_note": "Fixed same-session, found live while Sensei was checking mocdem status output after the BUG-136/BUG-137 verification work. _section_bugs() now unwraps raw.get(\"bugs\", []) when the parsed JSON is a dict, with a bare-list fallback for backward/forward compatibility. Rewrote TestSectionBugs' _write_bugs() helper to write the real wrapped-dict production shape (this was the actual root cause of the miss -- every existing test was validating a shape that never matched reality), added a regression test using the exact real Bugs.json shape (schema_version/last_updated/notes keys included) plus a dedicated bare-list backward-compat test. Live-verified: `mocdem status` now correctly shows \"16 total (0 CRITICAL, 11 MEDIUM, 5 LOW)\" matching `list_bugs` exactly. Full suite 1317 passed, 3 skipped. Ruff clean."
     }
   ]
 }
