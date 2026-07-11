@@ -46,6 +46,135 @@ BUG-126/127 need a live VM traceback, not code yet), then Phase 4
 (Fedora VM live verification -- needs Sensei).
 Step file: `Docs\development\roadmap\step-36-posix-portability-and-bug-sweep.md`
 
+**Update (2026-07-11, continued):** Step 36 Phases 1-4a complete and
+committed. Phase 4's last item, BUG-136, is now root-caused (see below) --
+a real, live-tested finding that changes its fix from "timing/race
+around restart" to "icacls-deny structurally blocks reads on Windows,
+full stop." Implementation of that fix has NOT started yet as of this
+update.
+
+**Phase 3 (4ecdb5b / fed3cd8):** BUG-114 fixed (test_contract.py's
+_fake_cfg defaulted root to a hardcoded "C:\\MoC-DEM" literal unrelated to
+the real tmp_path files were written under -- relative_to() only worked
+by coincidence because this machine's pytest tmp_path happens to nest
+under C:\MoC-DEM; broke immediately on POSIX). BUG-126/127 deliberately
+left uncoded -- still need a live Fedora VM traceback, not written yet.
+Also salvaged a second batch of genuinely-verified-but-uncommitted prior
+work at the ROOT level (not CLI): BUG-103/122/123 in Projects/DevMCP
+(264f6ac) -- same "real work sitting only in the working tree" risk
+pattern as the CLI discovery at the start of Phase 1, unrelated to Step
+36's own scope but salvaged for the same reason.
+
+**Phase 4a (87a51d5 / c70ddad):** BUG-125 fixed -- map.py's skip_dirs/
+skip_contents matching was exact-name-only, so no config entry could ever
+catch pytest's own randomly-suffixed lock dirs ("pytest-cache-files-
+<hash>", fresh hash every run). Added glob support (_matches_skip, fnmatch
+for entries containing glob metacharacters, plain exact-match otherwise) to BOTH the
+full-rebuild walk AND the surgical update() path the filesystem watcher
+fires live -- the watcher runs independently of a full rebuild and was
+still churning TREE.md with add/delete noise for these dirs even after
+fixing _walk() alone.
+
+**BUG-136 investigation (this update) -- ROOT CAUSE FOUND, fix not yet
+implemented:**
+
+Original bug description (a hang when locking coincided with a server
+restart) turned out to be the wrong framing entirely. Live-tested this
+session, with the jail server itself as the test subject:
+
+1. Sensei did the deliberate repro: fully stopped DevMCP, ran `mocdem
+   jail lock` while stopped (so nothing held mcp_server.py open), then
+   tried to start the server back up. **The server failed to connect.**
+2. This matched something Sensei recalled from before: icacls, even with
+   only nominal write/append/delete rights (WD,AD,WEA,D,DC -- no read
+   bits on paper), blocks READS too, in practice, at the OS level.
+3. Verified live, empirically, against elevated.py (which was sitting
+   icacls+attrib-locked at the time) via run_python_inline:
+   - `os.access(path, os.R_OK)` → **True** (nominal permission bits say
+     readable)
+   - `path.read_text()` → **PermissionError: Permission denied** (the
+     real CreateFile-level check disagrees with os.access entirely)
+   - Control test on jail.json (attrib-only, no icacls): read succeeds,
+     AND write is still correctly blocked -- confirming attrib +R alone
+     is fully sufficient for write protection, no icacls needed for that.
+   - Control test on elevated.py: write correctly blocked (as expected
+     either way).
+
+**Conclusion: this is BUG-47 recurring on a second file.** BUG-47 already
+established and fixed this exact defect for jail.json (attrib-only,
+icacls never applied, specifically because jail.json needs to stay
+readable). The false assumption baked into jail.py's original design was
+that mcp_server.py and elevated.py were "safe to icacls-lock" because
+they're "Python source loaded once at process start and never re-read
+after" -- true for elevated.py's *normal* runtime read pattern, but false
+the moment anything (a server restart, an edit, this exact investigation)
+needs to read them again. icacls-deny in this environment functions as a
+read+write block regardless of which rights are nominally listed, which
+means it is only safe on a file NOTHING ever reads at runtime -- and none
+of the three root-of-trust files qualify. jail.json is read constantly;
+mcp_server.py is read at every server start; elevated.py is read on every
+elevated call.
+
+**Decision (discussed and agreed with Sensei this session):**
+- Drop icacls entirely from jail.py's lock()/unlock() -- Windows becomes
+  attrib-only for all three root-of-trust files, matching BUG-47's
+  jail.json treatment exactly. This is a real, deliberate reduction in
+  Windows lock strength (attrib is trivially reversible by the file's own
+  owner) -- accepted because icacls was never actually delivering
+  meaningful extra protection: it wasn't stopping a determined local user
+  (who could already just re-lock/unlock), and it was actively breaking
+  the ability to read/restart. Giving up a protection that didn't
+  functionally exist, in exchange for a system whose own lock mechanism
+  can't brick itself, is a straightforward trade.
+- Do NOT drop POSIX's chattr in the name of cross-platform symmetry --
+  considered and explicitly rejected this session. chattr +i has no
+  analogous read-blocking defect (verified against its actual documented
+  behavior: kernel-enforced immutable bit blocks writes/renames/deletes,
+  reads unaffected) and is strictly stronger than attrib (blocks root
+  too, not just the owner). Dropping a working mechanism because a
+  different, broken mechanism on a different platform needs to go would
+  be matching platforms for symmetry's own sake, not for a real reason.
+  BUG-115's sudo -n fallback remains the caveat: the strong POSIX tier
+  only actually engages when passwordless sudo for chattr is configured;
+  when it isn't, POSIX degrades to chmod-only, roughly attrib-equivalent.
+  That's an accepted, honest asymmetry -- each platform gets the
+  strongest protection it can actually deliver, which is exactly what the
+  SecurityProvider abstraction (BUG-113/134) exists to allow.
+- W010-W012 and contract.py's SECURE check need a matching update: report
+  attrib-only as the correct, complete locked state on Windows (not a
+  degraded WARN-worthy state) -- the checks are currently wrong, not the
+  lock. This is a natural extension of BUG-134's "stop hardcoding one
+  platform's terminology/assumptions" principle to the check layer, not
+  just the lock layer.
+- One evidence gap acknowledged, not closed: whether some OTHER icacls
+  deny-rights combination (narrower than WD,AD,WEA,D,DC) might block
+  writes without blocking reads was discussed but not tested -- icacls is
+  blacklisted from agent tool access entirely (elevated-only), and
+  Sensei/Claude agreed the fix should proceed without spending further
+  time isolating that variable. If a narrower rule is ever found to work,
+  reintroducing a scoped icacls option later is not foreclosed by this
+  fix; nothing about going attrib-only now is irreversible.
+
+**Where we are in Step 36 exactly, right now:**
+- Phases 1, 2, 3, 4a: DONE, committed, all verified on Windows host.
+- Phase 4b (BUG-136 fix): root-caused and decided, NOT YET IMPLEMENTED.
+  Next action is writing the attrib-only fix into jail.py + the check-
+  layer update described above.
+- Phase 4 also still owes: staging BUG-136's fix via the established
+  staged-file handoff if it touches mcp_server.py itself (it may not --
+  the fix is mostly in jail.py/check.py/contract.py, all agent-writable;
+  only verify staging is needed if mcp_server.py's own code changes).
+- Phase 5 (Fedora VM live verification): not started, needs Sensei.
+- Jail lock state right now: jail.json locked (attrib), elevated.py
+  locked (icacls+attrib -- will change to attrib-only once BUG-136's fix
+  lands), mcp_server.py unlocked (from the repro test).
+- BUG-126/127 remain deliberately uncoded pending Phase 5's VM traceback.
+
+Step file: `Docs\development\roadmap\step-36-posix-portability-and-bug-sweep.md`
+(NOTE: the step file's original BUG-136 fix_direction section, written
+before this investigation, is now superseded by the finding above --
+needs updating to match before Phase 5, not urgent before that.)
+
 **Update (2026-07-08):** BUG-119 and BUG-120 fixed and verified this
 session (both were pending items from the 2026-07-08 interrupted session's
 heartbeat). BUG-119's fix (python.json scaffold.files declares src/main.py;
