@@ -235,6 +235,37 @@ def _update_config_tool_paths(root: Path, updates: dict) -> None:
         warn(f"Could not update config.json tool paths for {list(updates)}: {exc}")
 
 
+def _scrub_stale_tool_entries(root: Path) -> None:
+    """
+    BUG-132: drop any config.json tools.* entry whose exe path doesn't exist
+    on this platform -- e.g. a Windows "vm": {"exe": ".../qemu-system-x86_64.exe"}
+    entry surviving a POSIX extraction. python/uv/git are exempt since
+    _update_config_tool_paths already re-resolves them freshly right before
+    this runs; every other tool's stale entry is simply removed rather than
+    rewritten, since it repopulates naturally the next time the user
+    installs that tool on this platform.
+    """
+    cfg = _load_config(root)
+    if cfg is None:
+        return
+    exempt = {"python", "uv", "git"}
+    tools_cfg = cfg.get("tools", {})
+    dropped = []
+    for name in list(tools_cfg.keys()):
+        if name in exempt:
+            continue
+        exe = tools_cfg[name].get("exe", "")
+        if exe and not Path(exe).exists():
+            del tools_cfg[name]
+            dropped.append(name)
+    if dropped:
+        try:
+            _save_config(root, cfg)
+            ok(f"Dropped stale tool entries not valid on this platform: {', '.join(dropped)} (BUG-132)")
+        except OSError as exc:
+            warn(f"Could not scrub stale tool entries {dropped}: {exc}")
+
+
 # ---------------------------------------------------------------------------
 # Archive extraction (long-path safe on Windows)
 # ---------------------------------------------------------------------------
@@ -597,6 +628,7 @@ def phase_extract(archive: Path, root: Path, pinned_root: str = DEFAULT_ROOT_WIN
         if is_posix():
             normalize_path_separators(root)
             ok("Backslash path separators normalized for POSIX (BUG-110)")
+        _scrub_stale_tool_entries(root)
     else:
         ok("Default root confirmed -- no path rewriting needed")
 

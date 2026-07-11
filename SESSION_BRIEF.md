@@ -441,9 +441,24 @@ manifest content. Ever.
 
 ---
 
-**Active step:** Step 35 — Generative Per-Target Platform Pipeline. **Not
-started (roadmap file written this session, zero implementation yet).**
-Read this step file first next session, then implement phase by phase.
+**Active step:** Step 36 — POSIX Portability & Full Bug Sweep. Step file
+written this session with exact code-level fixes for 16 open bugs, grouped
+into 5 phases (root-cause pairs first, mechanical phases before the
+VM-only phase). BUG-111/116 confirmed already implemented on disk (Step 35
+work — PLATFORM_ONLY_FILES in install.py L255-274, generate_linux_desktop_file()
+wired at L1017-1021, W000 skip gate in check.py L424-458) — moved to
+Phase 5 verify-only, no code needed. BUG-126/127 deliberately left
+un-coded pending a live VM traceback (writing a guessed fix for an unseen
+error is the BUG-69 failure mode). BUG-115 deliberately left as a flagged
+policy decision (sudo vs. honest WARN) for Sensei, not a code gap.
+Zero implementation started yet — next session begins Phase 1
+(BUG-133/131 root-cause pair in export.py/snapshot.py).
+Step file: `Docs\development\roadmap\step-36-posix-portability-and-bug-sweep.md`
+
+**Superseded:** Step 35 — Generative Per-Target Platform Pipeline. Its own
+code/tests/docs are complete (see 2026-07-08 update below); its remaining
+live-verification items are now folded into Step 36 Phase 5 rather than
+tracked separately.
 Step file: `Docs\development\roadmap\step-35-generative-platform-pipeline.md`
 
 **Prior active step:** Step 34 — APE Cross-Platform Installer. Phase 3
