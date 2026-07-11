@@ -1343,3 +1343,79 @@ abstractions, validation, snapshot/restore, contract tests, templates, dashboard
 - `elevated.py` is a root-of-trust file — unlock with `attrib -R` manually, edit, re-lock immediately
 - When running scaffold/install commands that may prompt for input (e.g. `create-expo-app`, `npm init`), always pass the non-interactive flag (`--yes`, `-y`, `--defaults`, etc.) to avoid stalling the subprocess. Check `--help` if unsure which flag applies.
 
+
+**Update (2026-07-11, later still):** Correction to Step 36 Phase 4b's
+status above -- it said "NOT YET IMPLEMENTED," which was stale. Verified
+by reading source directly (not just this file): `jail.py` and `check.py`
+DO fully implement the decided BUG-136 fix (attrib-only for all three
+root-of-trust files on Windows, no icacls), with matching regression
+tests in `test_jail.py`/`test_check.py`. Full suite: 1309 passed, 3
+skipped. Remaining, confirmed still genuinely undone: `contract.py`'s
+`check_secure()` still hard-requires an icacls deny ACE on `elevated.py`,
+contradicting `jail.py`'s new behavior. `mocdem contract` currently shows
+0 violations only by coincidence -- `elevated.py` is carrying a stale
+icacls ACE left over from before the fix landed (the new `lock()`/
+`unlock()` code never applies or clears icacls anymore, so an old ACE
+just persists silently until touched). A real unlock->lock cycle under
+the new code will make the stale ACE disappear and `contract.py` will
+then start reporting a false violation. `test_contract.py`'s own tests
+still assert the old requirement too. Logged as an update to BUG-136
+(stayed open, note appended) rather than a new bug, since it's the same
+underlying fix, incompletely applied.
+
+**Next action for Step 36 Phase 4b specifically:** update `contract.py`'s
+`check_secure()` to drop the `has_deny_write` requirement for
+`elevated.py` (attrib-only is correct there per `jail.py`'s own
+docstring), update `test_contract.py` to match, then do a real
+unlock/lock cycle to confirm `mocdem contract` still passes -- for the
+right reason this time, not a stale ACE. Then the rest of Phase 4b's
+original checklist (VERIFY, commit, update step-36 file's BUG-136
+section, Phase 5 VM verification) still applies.
+
+**Also found while checking this (relevant to Step 37, not Step 36):**
+`mocdem project` is NOT a new command group -- it already exists
+(`project_app` in `cli.py`, backed by `project_cmds.py`), with `list`,
+`remove`, `scan`, `sync`, `clean`, `run`, `set-run` from Step 08. Step
+37's roadmap file currently says "New `mocdem project` Typer sub-app" --
+that's stale/wrong and needs correcting to "extend the existing
+`project_app`/`project_cmds.py`" before Step 37 implementation begins.
+Not fixed yet in the step-37 file as of this note.
+
+**Update (2026-07-11, final):** Step 36 Phase 4b is now genuinely
+complete -- the "next action" flagged in the update just above
+(contract.py's check_secure() still requiring an icacls deny ACE on
+elevated.py) has been done. `contract.py` updated: elevated.py's check
+now requires attrib-lock only, and mcp_server.py's check was strengthened
+from an existence-only, informational check to a real attrib-lock
+verification (it was the file the original hang was actually reproduced
+on, so there's no reason to check it less strictly than the other two).
+3 new tests in test_contract.py. Full suite: 1311 passed, 3 skipped (1
+known pre-existing unrelated flake). Ruff clean. Commits: CLI 80e68c9
+(jail.py/check.py) + f4e0191 (contract.py completion).
+
+**BUG-136 marked fixed in the tracker**, live-verified four independent
+ways: `mocdem jail status` shows all three root-of-trust files "locked
+(attrib)", no icacls anywhere; the live DevMCP server itself ran
+throughout this verification with mcp_server.py in that exact locked
+state (the original repro scenario, now clean); `mocdem check` shows
+W011/W012 both PASS with "attrib +R [OK]" (previously WARN); `mocdem
+contract` shows SECURE: PASS, 0 violations. The step-36 file's BUG-136
+section has been rewritten to match (old "race condition" framing kept
+in a collapsed `<details>` block for history, actual root cause and fix
+documented above it).
+
+**Step 36 status, all phases:**
+- Phase 1 (export/install POSIX pipeline): DONE.
+- Phase 2 (security POSIX layer): DONE.
+- Phase 3 (test-suite POSIX portability): DONE for BUG-114; BUG-126/127
+  still deliberately uncoded, need a live Fedora VM traceback.
+- Phase 4 (standalone): DONE -- BUG-117 (found already-fixed), BUG-125,
+  BUG-136 all complete.
+- Phase 5 (Fedora VM live verification): NOT STARTED. Needs Sensei to
+  boot the VM. This is the only remaining work in Step 36: verify
+  111/116/128/129/132/115/130/134 (the POSIX-behavior bugs marked
+  needs_verification, not fixed, until this runs) on real Linux, plus get
+  real tracebacks for 126/127 and write their fixes live, plus the VM's
+  own DNS-persistence item (BUG-124).
+
+Step file: `Docs\development\roadmap\step-36-posix-portability-and-bug-sweep.md`

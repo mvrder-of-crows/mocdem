@@ -361,7 +361,14 @@ fuzzy-renamed.
 `pytest-cache-files-<hash>` dir produces zero rename/missing-path entries
 across two successive syncs.
 
-### BUG-136 — jail lock hangs DevMCP connection post-restart
+### BUG-136 — jail lock hangs DevMCP connection post-restart [FIXED]
+**STATUS: this section is superseded by the actual investigation and fix,
+done live on 2026-07-11. Original framing below (kept for history) turned
+out to be entirely wrong — this was never a race condition.**
+
+<details>
+<summary>Original planning (superseded, kept for history)</summary>
+
 **File:** `mcp_server.py` — root-of-trust, needs the staged-file workflow
 (same as BUG-103/122).
 
@@ -373,28 +380,100 @@ direction requires a **deliberate, controlled repro**, not a guess:
 3. Lock, restart, confirm clean → isolates whether full-stop is sufficient.
 4. If yes: the fix is procedural — `mocdem jail lock` should verify no
    process holds a handle on `mcp_server.py` before applying the deny ACE,
-   and refuse with a clear error if one does:
-```python
-def _refuse_if_held(path: Path) -> None:
-    """BUG-136: refuse to lock mcp_server.py while a live process still
-    holds it open -- locking underneath a live handle is what caused the
-    4+ minute DevMCP hang. Fail loud and clear instead."""
-    if _is_file_held_open(path):   # psutil-based handle check
-        raise JailLockError(
-            f"{path} is still held open by a running process. "
-            "Fully stop the DevMCP server before locking this file."
-        )
-```
-Stage this into `mcp_server.staged.py` per the established workflow; you
-do the manual swap; live-verify with a real restart-then-lock cycle.
+   and refuse with a clear error if one does.
 
 **Data point (2026-07-11):** an unrelated DevMCP hang occurred mid-session
 during this very planning pass (plain grep calls, no jail lock involved) —
 logged here as a supplementary occurrence for whoever investigates BUG-136,
 not as a root-cause claim; the two hangs may or may not share a cause.
+*(Correction, later the same session: these hangs were confirmed by
+Sensei to be wifi-related, not BUG-136 — dismissed, not a real data point.)*
 
-**→ VERIFY** (117/125 on Windows host). **`git_commit`** "Phase 4:
-BUG-117/125; BUG-136 staged pending manual swap + live repro".
+</details>
+
+**ACTUAL ROOT CAUSE (found via the deliberate repro above, done live with
+Sensei):** not a race condition at all. Sensei ran the exact repro: fully
+stopped DevMCP, ran `mocdem jail lock` while stopped (so nothing held
+`mcp_server.py` open), then tried to restart — **the server failed to
+connect.** This matched something Sensei recalled: icacls's deny ACE
+blocks reads too, in practice, even with only nominal write/append/delete
+rights listed (no read bits on paper).
+
+Confirmed empirically via `run_python_inline` against `elevated.py`
+(icacls+attrib-locked at the time):
+- `os.access(path, os.R_OK)` → **True** (nominal permission bits say
+  readable)
+- `path.read_text()` → **`PermissionError: Permission denied`** (the real
+  `CreateFile`-level check disagrees with `os.access()` entirely)
+- Control test on `jail.json` (attrib-only, no icacls): read succeeds,
+  AND write is still correctly blocked — proving `attrib +R` alone is
+  fully sufficient for write protection, no icacls needed for that.
+
+**This is BUG-47 recurring on a second/third file.** BUG-47 already
+established and fixed this exact defect for `jail.json` (attrib-only,
+icacls never applied, specifically because it needs to stay readable).
+The false assumption in `jail.py`'s original design was that
+`mcp_server.py`/`elevated.py` were "safe to icacls-lock" because they're
+"read once at process start and never again" — true for their *normal*
+runtime read pattern, false the moment anything (a restart, an edit)
+needs to read them again. icacls-deny functions as a read+write block
+regardless of which rights are nominally listed — safe only on a file
+NOTHING ever reads at runtime. None of the three root-of-trust files
+qualify: `jail.json` is read constantly, `mcp_server.py` at every server
+start, `elevated.py` on every elevated call.
+
+**Decision (discussed and agreed with Sensei):**
+- Drop icacls entirely — Windows becomes **attrib-only for all three
+  files**, matching `jail.json`'s existing BUG-47 treatment exactly. A
+  real, deliberate reduction in Windows lock strength, accepted because
+  icacls was never delivering meaningful extra protection (didn't stop a
+  determined local user, actively broke reads/restarts).
+- Explicitly did **NOT** drop POSIX's `chattr` for cross-platform
+  symmetry — considered and rejected. `chattr +i` has no equivalent
+  read-blocking defect (kernel-enforced immutable bit blocks
+  writes/renames/deletes, reads unaffected) and is strictly stronger than
+  attrib (blocks root too). Dropping a working mechanism because a
+  different, broken mechanism on a different platform needs to go would
+  be symmetry for its own sake, not a real reason. BUG-115's `sudo -n`
+  fallback is the accepted caveat: the POSIX strong tier only actually
+  engages when passwordless sudo for chattr is configured.
+- `check.py`'s W010–W012 and `contract.py`'s SECURE check both updated to
+  treat Windows attrib-only as the correct, complete locked state (not
+  WARN-worthy) — the checks were wrong, not the lock.
+
+**Implementation (all in agent-writable files — no `mcp_server.py` source
+change needed, so no staged-file handoff was required for this one):**
+- `jail.py`: `lock()`/`unlock()` gain a `platform.system() == "Windows"`
+  branch that treats every file like `jail.json`'s existing attrib-only
+  path; `_lock_status()` reports attrib-only as `locked (attrib)` on
+  Windows, never `partial`. Module docstring rewritten to document the
+  per-platform policy (see file for full text).
+- `check.py`: `_check_dual_layer_locked()` gains the same platform
+  branch — Windows: `readonly` alone → PASS; POSIX: unchanged dual-layer
+  requirement (BUG-121's fix stays valid there, since chattr has no
+  read-blocking defect to route around).
+- `contract.py`: `check_secure()`'s `elevated.py` and `mcp_server.py`
+  checks both require attrib-lock only, no `has_deny_write()`.
+  `mcp_server.py`'s check was strengthened from existence-only to a real
+  lock-state check in the same pass (previously permissive/informational
+  only, per a stale W011-is-a-WARN comment that no longer applied).
+
+**LIVE-VERIFIED four independent ways** (2026-07-11): `mocdem jail
+status` shows all three files `locked (attrib)`, no icacls anywhere; the
+live DevMCP server itself ran throughout this verification with
+`mcp_server.py` in that exact locked state — the original repro scenario,
+now clean; `mocdem check` shows W011/W012 both `PASS` with `attrib +R
+[OK]`; `mocdem contract` shows `SECURE: PASS, 0 violations`.
+
+Regression tests added/updated in `test_jail.py`, `test_check.py`,
+`test_contract.py`. Full suite green modulo one known pre-existing
+unrelated flake. **Marked fixed in the tracker** — this is a genuine
+Windows-host fix, not something that needs Phase 5 VM verification (the
+POSIX side of this, chattr, was untouched and already covered by
+BUG-115's own verification path).
+
+**→ VERIFY** (117/125/136 on Windows host). **`git_commit`** "Phase 4:
+BUG-117/125/136 complete".
 **→ heartbeat.**
 
 ---

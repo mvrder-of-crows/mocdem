@@ -174,16 +174,15 @@
       "DevMCP",
       "AO",
       "StudyPlan",
-      "Bot",
       "Companion",
       "Expotest",
-      "Zz",
       "Playman",
       "OlympicArena",
       "Crow",
       "Lakute",
       "Oshey",
-      "Oshey-mobile"
+      "Oshey-mobile",
+      "bro"
     ],
     "user": [
       "Calculator",
@@ -369,11 +368,11 @@
   },
   "state": {
     "initialized": true,
-    "last_check": "2026-07-11T10:55:50.985753",
+    "last_check": "2026-07-11T16:10:57.958444",
     "last_session": null,
     "last_session_log": null,
     "active_secrets": [],
     "learning_mode": false,
-    "session_start_time": "2026-07-11T10:55:50.985753"
+    "session_start_time": "2026-07-11T16:10:57.961459"
   }
 }
