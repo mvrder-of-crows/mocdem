@@ -178,11 +178,8 @@
       "Expotest",
       "Playman",
       "OlympicArena",
-      "Crow",
-      "Lakute",
       "Oshey",
-      "Oshey-mobile",
-      "bro"
+      "Oshey-mobile"
     ],
     "user": [
       "Calculator",
@@ -271,7 +268,8 @@
       "Logs",
       ".pytest_cache",
       ".ruff_cache",
-      "pytest-cache-files-*"
+      "pytest-cache-files-*",
+      ".config.json.*.tmp"
     ],
     "skip_contents": [
       "Archives",
@@ -368,11 +366,11 @@
   },
   "state": {
     "initialized": true,
-    "last_check": "2026-07-11T16:10:57.958444",
+    "last_check": "2026-07-11T23:17:28.026674",
     "last_session": null,
     "last_session_log": null,
     "active_secrets": [],
     "learning_mode": false,
-    "session_start_time": "2026-07-11T16:10:57.961459"
+    "session_start_time": "2026-07-11T23:17:28.051262"
   }
 }

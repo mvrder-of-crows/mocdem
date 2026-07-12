@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_updated": "2026-07-11",
+  "last_updated": "2026-07-12",
   "notes": "Migrated from SESSION_BRIEF.md inline markdown list. severity is a heuristic derived from the original bracket tag (CRITICAL tag -> CRITICAL, MINOR tag -> LOW, everything else -> MEDIUM) -- not a re-classification, just a usable default. area is inferred from description. BUG-34 through BUG-37 are real bugs from the live source matching those numbers (map update, jail lock --help, init invalid chars, llm pull). Two never-formally-numbered source items ('mcd --list fall-through', 'Observer re-announces') were initially misassigned to BUG-34/35 in an earlier pass of this migration -- caught and corrected; they're BUG-39/40 here. BUG-41-43 folded in from 'Known issues (carry-forward)' for items that were real open/deferred work rather than by-design notes.",
   "bugs": [
     {
@@ -1770,6 +1770,84 @@
       "resolve_before": null,
       "fixed_at": "2026-07-11 16:41:05",
       "fixed_note": "Fixed same-session, found live while Sensei was checking mocdem status output after the BUG-136/BUG-137 verification work. _section_bugs() now unwraps raw.get(\"bugs\", []) when the parsed JSON is a dict, with a bare-list fallback for backward/forward compatibility. Rewrote TestSectionBugs' _write_bugs() helper to write the real wrapped-dict production shape (this was the actual root cause of the miss -- every existing test was validating a shape that never matched reality), added a regression test using the exact real Bugs.json shape (schema_version/last_updated/notes keys included) plus a dedicated bare-list backward-compat test. Live-verified: `mocdem status` now correctly shows \"16 total (0 CRITICAL, 11 MEDIUM, 5 LOW)\" matching `list_bugs` exactly. Full suite 1317 passed, 3 skipped. Ruff clean."
+    },
+    {
+      "id": "BUG-139",
+      "title": "TREE.md corrupted by config.save()'s own atomic-write temp files; reactive config.load() races the replace",
+      "severity": "MEDIUM",
+      "tag": "MEDIUM",
+      "area": "observer/map",
+      "status": "fixed",
+      "description": "Discovered live: TREE.md had degraded to just 9 lines (missing header, footer, and the entire real directory structure), containing only stray \".config.json.<random>.tmp\" entries plus 2 real files. Root cause: config.save()'s atomic write (BUG-120) creates a \".config.json.<random>.tmp\" file in root on every single config write. The fs watcher's on_created fires, map.update() adds the tmp entry to TREE.md, but the subsequent os.replace(tmp, config.json) never produces a clean matching removal event, so tmp entries accumulate in TREE.md forever. Separately, config.json's own replace fires a delete-shaped watcher event for config.json itself, which triggers map.update() -> config.load() reactively, racing the OS during the replace and intermittently raising PermissionError (silently swallowed by on_deleted's broad except, printed as \"[observer/fs] on_deleted error: ... Permission denied: config.json\").",
+      "fix_direction": "Two-part fix: (1) observer.py's _skip_path() was exact-name-only, so a glob entry for \".config.json.*.tmp\" could never match the random per-write suffix -- fix by reusing map.py's glob-aware _matches_skip() (BUG-125), lazily imported to avoid a circular import. (2) Add config.json to observer's by-name skip list (alongside TREE.md/Logbook.md) since its presence in TREE.md never changes and reacting to its own writes only creates the race, never useful information.",
+      "resolve_before": null,
+      "fixed_at": "2026-07-11 17:28:03",
+      "fixed_note": "Fixed in observer.py: _skip_path() now reuses map.py's glob-aware _matches_skip() (BUG-125) instead of exact-match-only comparison; added \".config.json.*.tmp\" to config.json's fs.skip_dirs; added \"config.json\" to the by-name skip list in _should_skip() alongside TREE.md/Logbook.md. 4 new regression tests in test_observer.py (TestSkipPathGlobSupport). Full suite: 1321 passed, 3 skipped. ruff clean. Ran `mocdem map` to rebuild the corrupted TREE.md (was 9 stray lines -> 125 clean entries, header/footer/full structure restored). Live-verified via `mocdem config set fs.collapse_threshold 250` (a real config.save() call): clean output, no stray tmp file created, no permission-denied noise, TREE.md re-read afterward and confirmed unchanged/clean."
+    },
+    {
+      "id": "BUG-140",
+      "title": "git-filter-repo manifest exe_path missing .exe extension, tool unresolvable",
+      "severity": "MEDIUM",
+      "tag": "MEDIUM",
+      "area": "manifests",
+      "status": "fixed",
+      "description": "Sensei ran `mocdem install git-filter-repo` manually (per Step 37 Phase 3's own flagged open question about its install mechanism). Tools\\Git-filter-repo\\git-filter-repo.exe exists on disk and the install itself succeeded, but Tools\\manifests\\git-filter-repo.json's exe_path is \"C:\\MoC-DEM\\Tools\\Git-filter-repo\\git-filter-repo\" (no .exe suffix). Reproduced live: `mocdem tool git-filter-repo --version` fails with \"Cannot resolve exe for tool 'git-filter-repo'. Is it installed? Try: mocdem add-tool git-filter-repo --exe <path>\" -- so the tool is functionally unusable via mocdem despite being installed. Blocks Step 37 Phase 3 (git subtree/filter-repo work) until fixed.",
+      "fix_direction": "Likely a pip/scoop-source manifest-generation gap where the installed binary's actual extension (.exe on Windows) isn't captured into exe_path -- same class of gap as BUG-79 (node.json {exe} placeholder never substituted). Check whichever install_tool.py source-type branch handled this install (pip-based? scoop?) and see if it needs to probe the actual installed filename rather than assume a bare tool-name binary. Manual quick-fix: correct exe_path in Tools\\manifests\\git-filter-repo.json to end in .exe, but the generation-time root cause should be found so future tool installs of this class don't repeat it.",
+      "resolve_before": null,
+      "fixed_at": "2026-07-11 23:58:25",
+      "fixed_note": "Superseded by BUG-142's fix -- see that bug for the full fix note. Same manifest, same tool, resolved together."
+    },
+    {
+      "id": "BUG-141",
+      "title": "mocdem learn generated a spurious project-type manifest for git-filter-repo",
+      "severity": "LOW",
+      "tag": "LOW",
+      "area": "learn",
+      "status": "open",
+      "description": "Same install as BUG-140. Alongside the correct tool manifest at Tools\\manifests\\git-filter-repo.json, `mocdem learn` also generated Tools\\manifests\\project-types\\git-filter-repo.json -- a project-type/scaffold manifest for what is purely a CLI tool, not a scaffoldable language or framework. Its run/sync/checks fields are all empty strings and its scaffold.command is a nonsensical \"git init {project_name}\" copied from git's own pattern. This would let `mocdem init <n> --type git-filter-repo` create a broken/meaningless scaffold. Likely a classification gap in learn.py's LLM manifest-generation flow -- it should distinguish \"CLI utility\" from \"project-type/language\" before deciding to emit a project-types manifest at all.",
+      "fix_direction": "Add a classification step (or explicit LLM prompt instruction) in learn.py: only emit a project-types/ manifest when the tool is genuinely a language/framework/scaffolding tool (has a natural \"init a new project\" concept), not for standalone CLI utilities like git-filter-repo, ripgrep, ffmpeg, etc. Quick fix here: delete Tools\\manifests\\project-types\\git-filter-repo.json, since nothing in projects.active references type \"git-filter-repo\".",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
+    },
+    {
+      "id": "BUG-142",
+      "title": "git-filter-repo install downloaded GitHub source zip, saved as fake .exe (supersedes BUG-140's symptom)",
+      "severity": "MEDIUM",
+      "tag": "MEDIUM",
+      "area": "install",
+      "status": "fixed",
+      "description": "Deeper root cause for BUG-140. The exe_path fix (adding .exe) made tool resolution succeed, but running it now fails with WinError 216 \"This version of %1 is not compatible with the version of Windows you're running.\" Inspected the file directly: it starts with PK\\x03\\x04 (ZIP magic) and contains \"git-filter-repo-2.47.0/\" -- it's GitHub's auto-generated source-archive zip for the release tag, saved to disk with a .exe extension by install_tool.py's generic download-and-rename flow. Root cause: git-filter-repo (newren/git-filter-repo upstream) does not ship a compiled Windows binary at all -- it's a single-file Python script meant to be invoked as `python git-filter-repo <args>` or via `git filter-repo` once placed on PATH with git finding it as a subcommand. install_tool.py's generic \"fetch release asset, treat as the tool's exe\" path has no branch for source-only/script-only releases, so it grabbed the source zip (the only asset available) and blindly treated it as if it were a binary. This is exactly the gap Step 37 Phase 3's own step file flagged: \"git-filter-repo install mechanism via install_tool.py needs checking -- may need a new pip-based source type.\" Confirmed live and reproducible: WinError 216 on any invocation attempt.",
+      "fix_direction": "install_tool.py needs a new source type for script-distributed tools (the manifest could declare something like \"distribution\": \"python-script\" or \"requires_interpreter\": \"python\", with the manifest's exe_path_key resolving to a wrapper invocation like \"{python_exe} {script_path}\" rather than a bare exe). Simplest correct fix for git-filter-repo specifically: install via pip into the managed Python environment (pip install git-filter-repo puts a git-filter-repo.exe *console-script* shim on the Scripts/ dir that Windows can actually execute) rather than downloading a GitHub release asset at all -- worth checking whether install_tool.py already has a pip-based source type it could reuse or extend. Current Tools\\Git-filter-repo\\git-filter-repo.exe (239985 bytes, is actually a zip) should be deleted once the real fix lands. BUG-140 stays open/tracked as the same underlying issue -- this bug records the full root cause found while investigating it live.",
+      "resolve_before": null,
+      "fixed_at": "2026-07-11 23:58:21",
+      "fixed_note": "Fixed via Sensei's chosen quick path: switched from a broken GitHub-source-zip-as-fake-.exe install to `uv tool install git-filter-repo`, explicitly pinning UV_TOOL_DIR=C:\\MoC-DEM\\Tools\\UV\\data\\tools and UV_TOOL_BIN_DIR=C:\\MoC-DEM\\Tools\\UV\\bin (uv's own default tool-install location is outside the jail entirely -- caught and corrected mid-session, never left anything under C:\\Users\\Adetobi\\ after cleanup). Tools\\manifests\\git-filter-repo.json rewritten: exe_path -> C:\\MoC-DEM\\Tools\\UV\\bin\\git-filter-repo.exe, install_via -> \"uv-tool\", install_dir -> the jailed tools dir, path_entries -> git's cmd dir (for startdev.ps1 session-start PATH injection per that field's actual purpose). Old Tools\\Git-filter-repo\\ (the fake .exe) deleted. Live-verified: `mocdem tool git-filter-repo --version` returns \"a40bce548d2c\" cleanly (with git's cmd dir on PATH -- see BUG-143 for the separate DevMCP-env-PATH gap this surfaced). BUG-140 folded into this same fix (same tool, same manifest)."
+    },
+    {
+      "id": "BUG-143",
+      "title": "DevMCP subprocess env doesn't include startdev's PATH -- mandatory tools like git unresolvable via bare name",
+      "severity": "MEDIUM",
+      "tag": "MEDIUM",
+      "area": "mcp_server",
+      "status": "open",
+      "description": "Discovered while fixing BUG-140/142. DevMCP's run_command (and by extension anything invoking mocdem via DevMCP, e.g. run_mocdem) spawns a subprocess without startdev.ps1 having been sourced -- confirmed live: bare `git --version` via run_command fails with \"'git' is not recognized,\" even though git is a mandatory, always-installed MoC-DEM tool. This means any manifest path_entries meant for session-start PATH injection (per manifests.py's own docstring: \"prepend to PATH on session start\") never apply to DevMCP-invoked commands, only to a real interactive startdev session. Workaround used this session: explicitly prepend the needed tool's cmd/bin dir to PATH in the same run_command call. Relevant to Step 37 Phase 3: any git-filter-repo/git-subtree automation run through DevMCP tools will need the same explicit PATH prefix or it will silently fail to find git.",
+      "fix_direction": "Either (a) have mcp_server.py build its subprocess env the same way startdev.ps1 does at server startup (read manifest path_entries + exe dirs for all installed tools, bake into the env mcp_server.py itself was launched with or into run_command's env each call), or (b) document this as a standing DevMCP limitation and have Phase 3's own automation explicitly set PATH per call, matching this session's workaround. Same underlying class of gap as the old Windows-OpenSSH-silent-failure-via-DevMCP finding (Step 25) -- DevMCP's process environment isn't guaranteed to match an interactive startdev session's environment.",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
+    },
+    {
+      "id": "BUG-144",
+      "title": "DevMCP:str_replace deleted a file entirely while reporting \"old_str not found, no changes made\" (BUG-122 regression, data-loss variant)",
+      "severity": "MEDIUM",
+      "tag": "MEDIUM",
+      "area": "devmcp-server",
+      "status": "open",
+      "description": "Regression on BUG-122's fixed area, but a more severe symptom: DevMCP:str_replace on a small file (Tools\\manifests\\git-filter-repo.json, ~15 lines) returned \"old_str not found in file. No changes made.\" -- but the very next DevMCP:read_file call on the same path returned FileNotFoundError, confirming the file had actually been deleted from disk, not just failed to match. This happened immediately after a successful str_replace edit to the SAME file moments earlier (confirmed via a follow-up read showing the edit had landed) -- so the file existed, was correctly edited once, then vanished entirely on the second str_replace call rather than either succeeding or leaving the file untouched. Unlike BUG-122's original symptom (false negative on an existing, unchanged file), this is actual data loss from a tool call that reported \"No changes made.\" Recovered by recreating the file from scratch via write_file with the intended final content -- content was fully reconstructable from context this time, but would not always be. BUG-122 was marked fixed 2026-07-11 based on 3 clean reproductions against SESSION_BRIEF.md; this suggests either the fix was incomplete for a different code path (small files? rapid sequential edits to the same file?) or a new, distinct failure mode in the same tool.",
+      "fix_direction": "Needs a targeted repro: rapid back-to-back str_replace calls against the same small file (first success, second failure) to see if there's a write-then-immediate-reread race, a stale file handle, or a temp-file swap that isn't atomic. Since this caused real (if recoverable) data loss, str_replace's failure path should be audited to guarantee it never leaves a file in a worse state than before the call when it reports \"No changes made\" -- that message is currently a lie in this repro case. Consider reopening BUG-122 rather than treating as fully separate, since it's the same tool and possibly the same root mechanism resurfacing under different conditions (file size, call sequencing).",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
     }
   ]
 }

@@ -1,3 +1,164 @@
+**Update (2026-07-11, latest — Step 37 Phase 2):** Fix/upgrade migration
+engine implemented and committed (`b43d130`).
+
+New `project_migrations.py`: `Migration` base class, `FlattenToNestedMigration`
+(version 1) that migrates a flat pre-Step-37 project to the nested layout.
+Whole top-level entries move via a single `shutil.move()` — the one
+exception is `docs/`, since real projects (confirmed via Companion's
+actual layout) have real content under `docs/development/` (`PROFILE_
+SCHEMA.md`, `PROJECT_PLAN.md`) alongside `docs/development/roadmap/`
+(outer-allowlisted) — that one gets a granular per-file walk. Reuses
+`init.py`'s `_is_outer_path()` as the single source of truth for the
+allowlist. Idempotent (`applies()` checks `schema_version`) and
+interruption-safe (file moves happen before `.mocdem`'s `schema_version`
+is bumped).
+
+CLI: `mocdem init <name> --fix` and `mocdem project upgrade <name>/--all`
+(extends the existing `project_app`, per the step file's own correction
+note — not a new Typer group). `--all` iterates `cfg.projects.active`
+(same source `list`/`remove` use), reports migrated/already-current/
+skipped in a table.
+
+26 new tests (17 in `test_project_migrations.py`, 9 in `test_project_cmds.py`).
+Full suite: **1369 passed, 3 skipped** (the one failure on a bare rerun
+is the pre-existing `test_brief_age_computed` timing flake — confirmed
+unrelated, passes on rerun). ruff clean. `mocdem contract`: 0 violations.
+
+**Caught and fixed a self-inflicted mistake mid-session:** a `str_replace`
+sent right as the DevMCP server hung left 5 lines of an existing test
+(`test_project_help_reachable`) orphaned outside their function when the
+retry landed differently than expected. Caught via test failure, root-
+caused via `git diff` before committing, restored correctly — not just
+silently deleted.
+
+**Next action:** Step 37 Phase 3 (scoped push via `git subtree`/
+`git-filter-repo`, per-project git identity, first-class `mocdem project
+git *` commands) and Phase 4 (docs) not started. Phase 3 has real open
+questions the roadmap flags itself — worth reading `step-37-nested-
+project-scaffold-and-scoped-push.md`'s "Open implementation questions"
+section before starting (`git-filter-repo` install mechanism via
+`install_tool.py` needs checking — may need a new pip-based source type).
+
+---
+
+**Update (2026-07-11, latest — content_root() follow-up):** Closed the
+gap flagged at the end of the previous update. Committed `c4c2f29`.
+
+Audited every remaining `projects_dir / name` call site:
+- **Fixed:** `scan.py` (`_audit_project`'s health checks were checking
+  the wrong level for nested projects -- would have reported every
+  nested project unhealthy), `status.py` (devtools presence check),
+  `cd.py` (`mocdem cd project <n>` now lands at the content root, not
+  the outer scaffold shell -- a genuine UX call since outer is now
+  mostly `.git`/`.mocdem`/`SESSION_BRIEF.md`).
+- **Confirmed no change needed** (verified by inspection): `doctor.py`
+  and `verify.py`'s health checks read a `check_paths` manifest key that
+  no real manifest declares (pre-existing dead code, unrelated to Step
+  37, left alone); `project_cmds.py` is `.mocdem`-first (outer-correct);
+  `clean.py` uses `rglob()` from the outer root (already recursive).
+
+New tests: `test_scan.py` (new, 7 tests), `test_cd.py` (new, 5 tests), +1
+in `test_status.py`. Full suite: **1341 passed, 3 skipped**. ruff clean.
+`mocdem contract`: 0 violations.
+
+**Step 37 Phase 1 is now safe across the whole CLI**, not just the
+scaffold-time path.
+
+**Next action:** Sensei to decide on Step 37 Phase 2 (migration engine:
+`mocdem init <n> --fix` / `mocdem project upgrade`) or other priorities.
+Step file still needs its Phase 2 "New `mocdem project` Typer sub-app"
+line corrected to "extend the existing `project_app`/`project_cmds.py`"
+before Phase 2 implementation begins (noted, not yet done).
+
+---
+
+**Update (2026-07-11, latest — new session):** BUG-139 fixed + Step 37
+Phase 1 (Nested Project Scaffold) implemented and committed (`b9e3f5d`).
+
+**BUG-139** (found live via `orient()`'s health check output): TREE.md had
+degraded to 9 stray lines (missing header/footer/entire real structure),
+containing only orphaned `.config.json.<random>.tmp` entries. Root cause:
+`config.save()`'s atomic-write temp file (BUG-120) fired an `on_created`
+event that added it to TREE.md, but the subsequent `os.replace()` never
+produced a clean matching removal event -- tmp entries accumulated
+forever. Separately, `config.json`'s own replace fired a delete-shaped
+watcher event that reactively called `config.load()`, racing the OS
+mid-replace and throwing a silently-swallowed `PermissionError`. Fixed:
+`observer.py`'s `_skip_path()` was exact-match-only (glob entries like the
+existing `"pytest-cache-files-*"` never actually worked at this layer,
+only at `map.update()`'s own second-pass gate from BUG-125) -- now reuses
+`map.py`'s glob-aware `_matches_skip()`. Added `.config.json.*.tmp` to
+`config.json`'s `fs.skip_dirs`. Added `config.json` to the by-name skip
+list in `_should_skip()` alongside TREE.md/Logbook.md. 4 new tests
+(`test_observer.py::TestSkipPathGlobSupport`). `mocdem map` rebuilt
+TREE.md cleanly (125 entries). Live-verified via a real `mocdem config
+set` call: no stray tmp file, no permission noise.
+
+**Step 37 Phase 1 (Nested Project Scaffold)** — `mocdem init <n>` now
+scaffolds `Projects/<n>/<n_lower>/` instead of flat `Projects/<n>/`: outer
+holds `.git`/`.mocdem`/`SESSION_BRIEF.md`/`bugs.json`/`heartbeat.json`/
+`docs/development/roadmap/`, inner holds everything manifest-scaffolded
+(`src/`, `pyproject.toml`, `conftest.py`, `src/devtools/**`). Key pieces:
+- `project_manifest.py`: new `content_root(project_path)` resolver --
+  reads `.mocdem`'s `inner_dir`, falls back to `project_path` itself for
+  flat/legacy (pre-Step-37 or unmigrated) projects. `write()` extended
+  with `schema_version`/`inner_dir`/`push_scope`/`git_identity`,
+  backward-compatible (`schema_version` 0 for flat writes -- existing
+  projects' `.mocdem` files are untouched until migrated).
+- `init.py`: outer `project_path` always created by `run()` itself now;
+  `_run_scaffold` creates the tool's own directory (e.g. `uv init`) AT
+  `inner_path` by substituting `{project_name}` with `inner_dir`'s name
+  when `creates_dir` is set. New `_is_outer_path()`/`_OUTER_ALLOWLIST`
+  splits `_scaffold_project_systems` entries between outer and inner --
+  confirmed against **Companion's actual on-disk layout** (`src/devtools`
+  sits inside `src/` alongside real product source) before assuming the
+  split.
+- **Real correctness bug found+fixed along the way:** devtools'
+  `DEFAULT_STORE` path climb (`bugs.json`/`heartbeat.json` lookup from
+  `src/devtools/{bugs,heartbeat}/*.py`) was `parents[3]`, correct for the
+  old flat layout but wrong once `bugs.json`/`heartbeat.json` are outer
+  while devtools source is inner, one level deeper. Fixed to `parents[4]`
+  in both `devtools_templates/python/{bugs,heartbeat}/*.py` and the
+  actual-use embedded copy inside `Tools/manifests/project-types/python.json`.
+- `sync.py`: fixed a **real breakage this surfaced** -- `sync.py` called
+  `_scaffold_project_systems()` with the old 3-arg signature (would have
+  raised `TypeError` on every `mocdem sync` run). Now resolves
+  `content_root` and passes it correctly; `_sync_project()` runs the sync
+  command in `content_root`, not always `project_path`.
+- `run.py`: wired `content_root()` into the main `run()` path and
+  `_run_with_override()` so entry-point finding and subprocess execution
+  target the right directory for both flat and nested projects.
+- 7 new end-to-end tests (`test_init.py::TestNestedScaffoldEndToEnd`)
+  covering the full `init.run()` flow. ~15 existing test call sites
+  updated for new signatures.
+
+Full suite: **1328 passed, 3 skipped**. `ruff check .`: all checks
+passed. `mocdem contract`: 0 violations (Portable/Secure/Agnostic).
+
+**KNOWN GAP, flagged not silently left:** `scan.py`, `status.py`,
+`doctor.py`, `project_cmds.py`, `clean.py`, `cd.py`, and `verify.py`'s
+(currently dead, mismatched-key) runtime-check section all still resolve
+a project's path as `projects_dir/name` directly rather than through
+`project_manifest.content_root()`. Lower risk than sync/run/verify's core
+path (mostly diagnostic/read-only -- worst case under-reports on a nested
+project rather than corrupts anything) but still needs the same wiring
+before Step 37 can be called safe across the whole CLI. This is also a
+genuine gap in the roadmap step file itself (`step-37-nested-project-
+scaffold-and-scoped-push.md`'s own Phase 1 definition never mentioned
+this ripple effect) -- worth a note in that file before Phase 2 begins.
+
+**Next action:** Sensei to decide: (a) close the content_root() gap in
+the remaining 6-7 files first, (b) proceed to Step 37 Phase 2 (migration
+engine: `mocdem init <n> --fix` / `mocdem project upgrade`) with the gap
+tracked as a follow-up, or (c) something else. Step file:
+`Docs\development\roadmap\step-37-nested-project-scaffold-and-scoped-push.md`
+(still says "New `mocdem project` Typer sub-app" for Phase 2, which is
+stale/wrong per a prior session's note -- needs correcting to "extend the
+existing `project_app`/`project_cmds.py`" before Phase 2 implementation
+begins).
+
+---
+
 **Update (2026-07-11):** Step 36 (POSIX Portability & Full Bug Sweep)
 Phases 1-2 complete and committed. Session opened by discovering ~15 files
 of genuinely verified prior-session work sitting uncommitted (BUG-117/
