@@ -1,3 +1,66 @@
+**Update (2026-07-12, latest — BUG-141/143/144, DevMCP):** Session opened
+interrupted (last heartbeat mid-Phase-3, before this file was updated —
+Phase 3 itself was already complete and committed at `63ad2d8`, per the
+heartbeat; this file just hadn't caught up). No CLI/Step 37 work done
+this session — all work was DevMCP server hygiene, committed to
+`mvrder-of-crows/mocdem-devmcp` at `3d81564` and pushed.
+
+**BUG-141** (quick fix): deleted the spurious
+`Tools\manifests\project-types\git-filter-repo.json` — nothing in
+`projects.active` referenced type "git-filter-repo".
+
+**BUG-143** (git-filter-repo/mocdem subprocess PATH resolution) — root
+cause was two-layered:
+1. `mcp_server.py`'s `_git()` helper and 5 `MOCDEM_EXE`-invoking tools
+   (`run_mocdem`, `install_tool`, `run_step`'s executor, `orient`'s
+   check, `_run_gui`) never passed `env=_RUN_ENV`, inheriting the
+   server's bare `os.environ` instead.
+2. Deeper: `_RUN_ENV` itself was silently PATH-bare even at the one call
+   site that already used it, because `config.subprocess_env()`
+   transitively imports `mocdem.manifests` → `rich`, and DevMCP's own
+   venv (`Projects\DevMCP\.venv`) never had `rich` installed (only CLI's
+   venv did) — `subprocess_env()`'s internal exception handling
+   swallowed the `ModuleNotFoundError` silently, degrading to a bare
+   env with no visible error. Isolated tests via `run_python_inline`
+   always looked fine because that tool runs through CLI's venv.
+   Fixed via `uv add rich` (now declared in DevMCP's `pyproject.toml`).
+   Live-verified: `git --version` and `git filter-repo --version` both
+   resolve correctly now via DevMCP's `run_command`.
+
+**BUG-144** (str_replace data loss) — could not force a clean live
+repro (two controlled attempts, matching the reported sequence exactly,
+both left the file intact). Code audit found why: the "old_str not
+found" branch returns before any write is attempted, so that exact
+reported symptom isn't reachable through str_replace's own matching
+logic. Real, independent gap found instead: both `write_file` and
+`str_replace` used non-atomic writes (`open(path, "w")` /
+`Path.write_text()`, which truncate on open). Added
+`_atomic_write_text()` (temp file + `os.replace()`, retry-with-backoff
+on transient Windows `PermissionError`) matching the pattern already
+established for `config.save()` under BUG-120. Wired into both tools.
+Working theory (unconfirmed): the original data loss came from a
+client-side retry racing a still-executing call after one of this
+session's own repeated multi-minute server hangs, not from normal
+sequential use — plausible given how many hangs this same session hit,
+but not provable without reproducing a hang on demand.
+
+**Also flagged, not a code bug:** the staged-file swap workflow
+(`mcp_server.staged.py` → manual `attrib`/copy/restart by Sensei) was
+unusually rough this session — three separate incidents where the
+staged file vanished or a swap didn't take on the first try, each
+attributed to process slips on the swap steps rather than a tooling
+bug. Worth considering a lighter-weight swap mechanism if this keeps
+recurring.
+
+**Next action:** Step 37 Phase 4 (docs — `Docs/commands/projects.md`,
+`Docs/commands/archive-and-git.md`, `Docs/reference/config-keys.md`)
+is the only remaining Step 37 work. Step 36 Phase 5 (Fedora VM live
+verification) remains the longest-standing open item, needs Sensei to
+boot the VM. Both are independent of DevMCP; DevMCP itself is clean —
+`git status` shows nothing pending, `origin/main` up to date.
+
+---
+
 **Update (2026-07-11, latest — Step 37 Phase 2):** Fix/upgrade migration
 engine implemented and committed (`b43d130`).
 
