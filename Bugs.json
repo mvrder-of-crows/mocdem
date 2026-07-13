@@ -1887,6 +1887,19 @@
       "resolve_before": null,
       "fixed_at": null,
       "fixed_note": null
+    },
+    {
+      "id": "BUG-148",
+      "title": "mocdem project remove crashes with UnicodeEncodeError on ghost-entry cleanup message",
+      "severity": "LOW",
+      "tag": "LOW",
+      "area": "project_cmds",
+      "status": "open",
+      "description": "Found live while cleaning up a throwaway verification project for BUG-147. `mocdem project remove <name>` on a project whose directory is already missing (ghost entry) correctly detects this, removes the entry from config.json's projects.active (config.save() runs successfully -- confirmed via a follow-up grep showing the name was actually gone from config.json), but then crashes with UnicodeEncodeError: 'charmap' codec can't encode character '\\u2713' (a checkmark) in position 0 -- rich's Windows console renderer trying to write the success message `f\"  [green]\\u2713 '{name}' deregistered.[/green]\"` (project_cmds.py line ~293) through a cp1252-encoded stream. The underlying operation succeeds; only the confirmation print crashes, leaving the user with a traceback instead of a clean success message.",
+      "fix_direction": "Either (a) reconfigure the console/stream encoding rich writes through to UTF-8 (matching however other checkmark-using success messages elsewhere in the CLI presumably already handle this -- worth checking if this is actually a wider gap or specific to this one code path), or (b) avoid non-ASCII characters (checkmark, etc.) in console.print() calls that might run on a legacy cp1252 Windows terminal, using a plain \"[green]'{name}' deregistered.[/green]\" or an ASCII-safe glyph instead. Check whether other success-path console.print() calls in project_cmds.py/cli.py use the same \\u2713 character and would hit the identical crash under the same terminal conditions.",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
     }
   ]
 }
