@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "last_updated": "2026-07-13",
+  "last_updated": "2026-08-15",
   "notes": "Migrated from SESSION_BRIEF.md inline markdown list. severity is a heuristic derived from the original bracket tag (CRITICAL tag -> CRITICAL, MINOR tag -> LOW, everything else -> MEDIUM) -- not a re-classification, just a usable default. area is inferred from description. BUG-34 through BUG-37 are real bugs from the live source matching those numbers (map update, jail lock --help, init invalid chars, llm pull). Two never-formally-numbered source items ('mcd --list fall-through', 'Observer re-announces') were initially misassigned to BUG-34/35 in an earlier pass of this migration -- caught and corrected; they're BUG-39/40 here. BUG-41-43 folded in from 'Known issues (carry-forward)' for items that were real open/deferred work rather than by-design notes.",
   "bugs": [
     {
@@ -1900,6 +1900,149 @@
       "resolve_before": null,
       "fixed_at": "2026-07-13 11:53:50",
       "fixed_note": "Fixed at the root cause -- forced UTF-8 stdio encoding at the CLI's actual entry point (mocdem/__main__.py's _configure_stdio_encoding(), wired into both main() and the __main__ block), rather than hand-patching the 6 individual checkmark print() call sites (which would have left the same crash reachable from any future console.print() using a non-ASCII character anywhere in the CLI). Windows defaults non-interactive-console streams (subprocess-piped stdout, exactly how DevMCP invokes mocdem) to a legacy codepage like cp1252, which can't encode the checkmark rich's success messages use. 5 new tests (test_main.py) including a real io.TextIOWrapper regression guard, not just mocks. Full suite: 1390 passed, 3 skipped, 0 regressions, ruff clean. Live-verified by recreating the exact original repro (ghost project entry via mocdem init + manual directory delete, then mocdem project remove) -- previously crashed with this bug's exact traceback, now completes cleanly with the checkmark rendering correctly; deregistration confirmed via grep against config.json. Commit a8eb3a3, pushed."
+    },
+    {
+      "id": "BUG-149",
+      "title": "project upgrade restructure breaks DevMCP launch config (stale --project root, orphaned mcp_server.py import)",
+      "severity": "MEDIUM",
+      "tag": "MEDIUM",
+      "area": "mocdem project upgrade / DevMCP tooling",
+      "status": "open",
+      "description": "Running `mocdem project upgrade` on DevMCP moved the project root from DevMCP/ down a level to DevMCP/devmcp/ (introducing src/main.py + src/devtools/ package layout) but did not update anything downstream that depended on the old flat layout:\n\n1. Claude Desktop's mcp_server config still had --project pointed at C:\\MoC-DEM\\Projects\\DevMCP (the parent, no .venv/pyproject.toml there), causing uv to resolve the wrong/no environment. Fixed by manually updating --project to DevMCP\\devmcp.\n2. pyproject.toml's [tool.hatch.build.targets.wheel] still had `include = [\"mcp_server.py\"]`, a file path from before the restructure, causing hatchling wheel build to fail/produce broken package metadata (manifested as `No module named mcp_server` when uv run tried to sync).\n3. New src/main.py does `from mcp_server import server`, but mcp_server.py lives one directory above src/ (at devmcp/mcp_server.py), outside the src/ layout, so this import is only reachable if something explicitly puts devmcp/ on sys.path -- not automatic under the new package structure.\n\nNet effect: DevMCP MCP server silently failed to start after the upgrade -- Claude Desktop showed a clean initialize/tools-list handshake in logs (from a stale/previous session) then disconnected, with no obvious error surfaced to the user. Root cause took multiple rounds of manual tree/venv/pyproject inspection to isolate since the failure was several layers removed from the actual config location.",
+      "fix_direction": "mocdem project upgrade should: (a) rewrite any known external launch configs (Claude Desktop mcp_server config) when it changes a project's root/venv location, or at minimum emit a clear warning listing paths that need manual updates; (b) update pyproject.toml build target includes to match the new file layout as part of the migration rather than leaving stale file references; (c) resolve the mcp_server.py/src split -- either migrate mcp_server.py into src/ alongside main.py, or have the upgrade scaffold generate an import shim/sys.path fix so main.py's import resolves regardless of layout. Verify fix with a live project upgrade + Claude Desktop reconnect, not just static review.",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
+    },
+    {
+      "id": "BUG-150",
+      "title": "DevMCP project-mode devtools tools don't resolve Step-37 nested layouts",
+      "severity": "MEDIUM",
+      "tag": "MEDIUM",
+      "area": "devmcp",
+      "status": "open",
+      "description": "heartbeat(project='FTGP') fails with \"no project-local devtools/heartbeat (no devtools scaffold found (no runner.json, cli.py, or cli.js))\" even though the scaffold fully exists at Projects/FTGP/ftgp/src/devtools/ (bugs/, heartbeat/, runner.json all present). FTGP was created 2026-07-14 via `mocdem create` on the Step-37 nested scaffold (outer = Projects/FTGP with .mocdem/SESSION_BRIEF.md, inner = ftgp/). mcp_server.py's project-mode resolution (heartbeat, session_end, get_last_session, get_session_brief, orient with project=) evidently still looks for src/devtools under the flat project root instead of resolving the content root via .mocdem's inner_dir. Presumably affects add_bug/list_bugs project mode too. FTGP is likely the first nested-scaffold project exercised live, so this is the first surfacing of the gap \u2014 same ripple-effect class as the CLI-side content_root() sweep from Step 37 Phase 1 follow-up (c4c2f29), but on the DevMCP server side, which that sweep didn't cover.",
+      "fix_direction": "In mcp_server.py's project-path resolution helper, after resolving Projects/&lt;name&gt;, read .mocdem for inner_dir (schema_version >= 1) and look for src/devtools under the inner content root, falling back to flat layout for legacy projects \u2014 mirror the CLI's content_root() contract. mcp_server.py is root-of-trust locked; fix goes through the staged-file swap workflow.",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
+    },
+    {
+      "id": "BUG-151",
+      "title": "start_job doesn't inject tool PATH env (_RUN_ENV) \u2014 BUG-143 gap",
+      "severity": "MEDIUM",
+      "tag": "MEDIUM",
+      "area": "devmcp",
+      "status": "open",
+      "description": "start_job does not inject the tool-path environment (_RUN_ENV) that run_command gets: `npx tsc --noEmit` via start_job in Projects/FTGP/ftgp fails with \"'npx' is not recognized\", while the identical command via run_command in the same directory succeeds (verified live 2026-07-14). Same class as BUG-143 (subprocess env not passed at specific call sites) \u2014 start_job's Popen appears to be a call site the BUG-143 sweep missed. Makes start_job unusable for any managed-tool command (node/npm/npx, godot headless) unless the caller hand-prefixes PATH.",
+      "fix_direction": "Pass env=_RUN_ENV (or the equivalent subprocess_env()) into start_job's Popen, matching run_command. mcp_server.py is root-of-trust locked \u2014 staged-file swap workflow required.",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
+    },
+    {
+      "id": "BUG-152",
+      "title": "Unacknowledged jail approval prompt = silent 4-min tool timeout, misdiagnosed as server hang",
+      "severity": "LOW",
+      "tag": "LOW",
+      "area": "security",
+      "status": "open",
+      "description": "When a DevMCP tool call trips a jail approval prompt and the prompt goes unnoticed/unacknowledged, the tool call blocks until the MCP client times out (~4 min) and reports \"server unresponsive, may have crashed\" \u2014 a misleading diagnosis. Cost measured live 2026-07-14: five separate calls (add_bug x2, delete_directory, run_command, cleanup_orphaned_processes) each burned a 4-minute timeout and were initially misattributed to BUG-103 server hangs, triggering unnecessary server restarts. The agent has no way to distinguish \"awaiting jail approval\" from a genuine hang.",
+      "fix_direction": "Options, best-first: (1) if the approval flow is MoC-DEM's own, return an immediate structured \"approval required/pending\" response (or auto-deny with clear error after ~30s) instead of blocking the pipe; (2) if the prompt is the MCP client's own permission dialog and can't be intercepted, document the signature (uniform 4-min timeouts on privileged ops = unacknowledged prompt, not BUG-103) in AGENT_RULES/BUG-103 notes so agents diagnose correctly and ask the operator to check for a prompt before restarting.",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
+    },
+    {
+      "id": "BUG-153",
+      "title": "Unexplained one-off: freshly written .new file vanished inside jail (FTGP, unreproduced)",
+      "severity": "LOW",
+      "tag": "LOW",
+      "area": "devmcp",
+      "status": "open",
+      "description": "During FTGP Step 03 (2026-07-14): write_file created Projects/FTGP/ftgp/components/water/GlassPad.tsx.new (success confirmed), a subsequent run_command was blocked by the blacklist ('move ' pattern), delete_file removed the OLD GlassPad.tsx, and then move_file on the .new file failed WinError 2 \u2014 the .new file had vanished between write and move. NOT REPRODUCED: probe tests show delete_file does not over-delete siblings and write_file persists .new files normally. No trace in Logs/Logbook/quarantine. Possible external actor: Expo/Metro dev server was running on Sensei's machine watching the tree. Filed as watch-item; if a jail-internal file vanishes again, capture the exact tool sequence and check whether a dev server / watcher was live.",
+      "fix_direction": "No fix yet \u2014 unreproduced single occurrence. If it recurs: audit write_file's atomic rename target handling for multi-dot names, and consider a DevMCP op-journal (append-only log of every mutating tool call with paths) to make vanishes attributable.",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
+    },
+    {
+      "id": "BUG-154",
+      "title": "[Playman/Hurdles] playtest issues -- silent score-submit failure, double-Play-Again countdown race, no jump feedback, cramped track",
+      "severity": "CRITICAL",
+      "tag": "CRITICAL",
+      "area": "Playman/hurdles",
+      "status": "fixed",
+      "description": "Sensei playtest report (2026-08-11) on Playman/Hurdles: no good hurdle track design, no real jump action, nothing recorded after finish line, taps remain active and keep alternating after finish, player keeps moving on taps after finish, Play Again doesn't reset the game, icon stays after finish line.\n\nRoot causes found and fixed:\n1. score_manager.gd submit_score() awaited the Firestore write but returned `true` unconditionally regardless of outcome. If AuthManager.uid was still empty (async auth network call not yet resolved -- easy to beat by starting a race quickly after launch), every write silently no-op'd via push_warning only, while the UI still showed the run as accepted. Fixed: _submit_to_firestore() now returns bool, submit_score() returns that instead of a hardcoded true.\n2. input_handler.gd's _run_countdown() coroutine had no guard against a second call starting while a first was still awaiting timers (rapid double-press of Play Again, or Play Again during the very first countdown). Two concurrent coroutines then raced on the shared countdown_active flag and both called player.prompt_forced_side() independently -- explains \"taps remain active\", \"keeps alternating\", and Play Again \"not resetting\" cleanly. Fixed with a countdown_token generation-counter guard, same idiom as sprint.gd/hurdles.gd's race_token.\n3. hurdles.gd had zero visual feedback for Jump (success or hit). Added procedural hop/dip Tweens.\n4. Hurdle spacing was an arbitrary 100px cluster (200-1100) with an oversized 220px dead gap before the finish. Replaced with IAAF-110m-hurdles-proportional spacing scaled to the 1320px track, plus a visible start line.\n\nThe reported \"player keeps moving after finish\" symptom did not reproduce under direct isolated testing of accepts_taps()/state gating (already correct) -- fully explained by bug #2's coroutine race giving the illusion of continued responsiveness.\n\nVerified via new Playman/playmantoglory/scripts/_verify_hurdles_bugfixes.gd (16/16 checks pass) plus existing _verify_scene_loads.gd (8/8) and _verify_hurdles_track.gd (5/5), all green.",
+      "fix_direction": "See score_manager.gd, input_handler.gd, hurdles.gd, Hurdles.tscn diffs from 2026-08-11.",
+      "resolve_before": null,
+      "fixed_at": "2026-08-11 10:34:48",
+      "fixed_note": "Fixed and verified 2026-08-11: score_manager.gd, input_handler.gd, hurdles.gd, Hurdles.tscn all patched. New headless test scripts/_verify_hurdles_bugfixes.gd passes 16/16; existing _verify_scene_loads.gd (8/8 scenes) and _verify_hurdles_track.gd (5/5) still pass clean, confirming no regression. Awaiting Sensei's live playtest confirmation."
+    },
+    {
+      "id": "BUG-155",
+      "title": "[Playman/Hurdles] jump animation flings sprite off-track permanently (BUG-154 follow-up: absolute vs relative tween bug)",
+      "severity": "CRITICAL",
+      "tag": "CRITICAL",
+      "area": "Playman/hurdles",
+      "status": "fixed",
+      "description": "Follow-up from BUG-154's jump-feedback fix (found during Sensei's 2nd playtest pass, 2026-08-11): pressing Jump made the player sprite fly up off the top of the visible track and stay there permanently while the race kept running underneath it. Root cause: _play_jump_hop()/_play_stumble_dip() in hurdles.gd tweened the player's ColorRect \"position:y\" to ABSOLUTE values -40.0 (hop) and 0.0 (return), on the wrong assumption that 0.0 was its rest position. The ColorRect's real scene-defined rest y is 370.0 (its offset_top in Hurdles.tscn) -- so a jump teleported it ~400px up near the screen's top edge, and the \"return\" leg parked it at y=0 permanently instead of back at 370. play_again()'s reset had the identical bug (hardcoded reset to 0.0). The original verification test (_verify_hurdles_bugfixes.gd) didn't catch this because its own assertion baked in the same wrong 0.0 assumption.\n\nFix: hurdles.gd now captures the sprite's true rest y once at _ready() (player_visual_rest_y) and both animations use Tween's .as_relative() deltas instead of absolute targets, so they're correct regardless of the sprite's actual position. Both functions also now kill any still-running previous tween and snap to rest before starting, preventing any possible compounding from rapid re-triggers. play_again() now restores position.y to the captured rest value (and kills any in-flight tween first) instead of a hardcoded 0.0.\n\nAlso confirmed for Sensei: a failed-jump penalty was already implemented pre-existing (player.gd apply_penalty(), wired in hurdles.gd's hit-detection in _process) -- a hit hurdle applies a 20% speed reduction for 1 second (PENALTY_MULTIPLIER=0.8, PENALTY_DURATION=1.0), on top of the red stumble-dip visual added by BUG-154. Nothing new needed there; just wasn't visible/obvious before the visual feedback existed.\n\nVerified via updated scripts/_verify_hurdles_bugfixes.gd -- added a dedicated regression test that triggers a real jump and confirms the sprite returns to its true captured rest y after the tween completes (was landing at y=0 before the fix, now lands at y=370 correctly). 20/20 checks pass. _verify_scene_loads.gd (8/8) also reconfirmed clean.",
+      "fix_direction": "See hurdles.gd diff from 2026-08-11 (player_visual_rest_y, .as_relative() tweens, _visual_tween kill-before-restart guard).",
+      "resolve_before": null,
+      "fixed_at": "2026-08-11 10:54:52",
+      "fixed_note": "Fixed and verified 2026-08-11: hurdles.gd's _play_jump_hop()/_play_stumble_dip()/play_again() switched from absolute tween targets to captured-rest-y + .as_relative() deltas, with kill-before-restart guarding against overlapping tweens. New regression test in scripts/_verify_hurdles_bugfixes.gd (drives a real jump, awaits the tween, confirms landing at true rest y) passes, 20/20 total checks in that file. _verify_scene_loads.gd reconfirmed 8/8 clean. Awaiting Sensei's live playtest confirmation."
+    },
+    {
+      "id": "BUG-156",
+      "title": "Blaqplate project bug tracker can't resolve nested backend scaffold",
+      "severity": "LOW",
+      "tag": "LOW",
+      "area": "devtools-scaffold",
+      "status": "fixed",
+      "description": "add_bug(project=\"Blaqplate\") fails with \"no devtools scaffold found\" even though src/devtools/bugs/cli.py exists \u2014 because it lives under Projects/Blaqplate/blaqplate/src/devtools (the backend subpackage), while project-level bugs.json/SESSION_BRIEF.md/heartbeat.json live one level up at Projects/Blaqplate/. The project-scoped bug/heartbeat tools look at the outer project dir only, so they can't see the inner backend's devtools scaffold. Separately: `uv run ruff check .` in Projects/Blaqplate/blaqplate reports 15 lint errors confined to src/devtools/bugs/{cli.py,pytest_plugin.py,store.py} and src/devtools/heartbeat/state.py (PLW1510, BLE001, I001, UP017, UP045 \u2014 13 of 18 are auto-fixable). Pre-existing scaffold issues, not touched by Step 1; src/blaqplate and tests/ are fully lint-clean.",
+      "fix_direction": "Decide whether Blaqplate's project-scoped tooling should resolve project_path as Projects/<Name>/<Name> (the backend subdir) instead of Projects/<Name>, or whether the backend subproject needs its own registration path. Then run ruff --fix on src/devtools for the auto-fixable rules and hand-fix PLW1510/BLE001.",
+      "resolve_before": null,
+      "fixed_at": "2026-08-15 14:15:22",
+      "fixed_note": "Now fully resolved -- both halves. Lint half (commit 0e38055, see prior note) unchanged. Path-resolution half fixed by hand-editing DevMCP's mcp_server.py: _resolve_devtools_cmd() now resolves content_root via project_manifest.content_root(proj_dir) before looking for src/devtools/**, instead of assuming proj_dir (the outer Projects/Blaqplate/) was the content root. This mirrors the same helper scan.py/sync.py/run.py/status.py/cd.py already use for Step-37 flat-vs-nested resolution. Also fixed the same proj_dir bug in the runner.json cwd and legacy .js cwd branches of the same function. Verified live after a DevMCP server restart: add_bug(project=\"Blaqplate\") and heartbeat(project=\"Blaqplate\") both now correctly resolve to Blaqplate's real project-local src/devtools scaffold (writes landed in its own bugs.json/heartbeat.json with project-local BUG-001 numbering, not the host BUG-16x fallback, and the \"no project-local heartbeat CLI present\" fallback note is gone). Verification probe (BUG-001 in Blaqplate's own tracker) closed immediately as diagnostic-only."
+    },
+    {
+      "id": "BUG-157",
+      "title": "_template pyproject.toml packaging config broken: packages=[\"src\"] installs top-level module as \"src\" instead of actual package name",
+      "severity": "MEDIUM",
+      "tag": "MEDIUM",
+      "area": "template/packaging",
+      "status": "open",
+      "description": "Discovered in Blaqplate (Step 1 \u2192 Step 2 transition). _template's pyproject.toml uses `packages = [\"src\"]`, which installs the top-level importable module as literally `src` rather than the project's actual package name (e.g. `blaqplate`). This is silent and easy to miss because pytest's `pythonpath=[\"src\"]` setting masks it \u2014 the test suite passes fine, but `import <pkgname>` and `uvicorn <pkgname>.app:app` fail in any real (non-pytest) run, e.g. via a standalone script or actual server start.\n\nConfirmed by running smoke.py (a standalone script exercising the live app instance directly, outside pytest) against Blaqplate \u2014 this is what surfaced the gap.\n\nFix applied locally in Blaqplate: changed to `packages = [\"src/blaqplate\"]`, re-synced with uv, confirmed editable install now resolves `import blaqplate` correctly.\n\nAny project scaffolded from _template likely inherited the same broken config. Recommend: (1) fix _template's pyproject.toml packaging line, (2) audit other already-scaffolded projects for the same pattern.",
+      "fix_direction": "In _template/pyproject.toml, change packages = [\"src\"] to packages = [\"src/&lt;pkgname&gt;\"] (or better, use a build backend/config that derives this from the actual package dir rather than hardcoding \"src\"). Then grep other scaffolded projects' pyproject.toml for the same `packages = [\"src\"]` pattern.",
+      "resolve_before": null,
+      "fixed_at": null,
+      "fixed_note": null
+    },
+    {
+      "id": "BUG-158",
+      "title": "Blaqplate MCP server can't open sqlite DB when spawned by external host (relative DATABASE_URL default)",
+      "severity": "CRITICAL",
+      "tag": "CRITICAL",
+      "area": "blaqplate-db",
+      "status": "fixed",
+      "description": "Registering blaqplate.mcp.server as a real MCP server in Claude Desktop's config, config.py's default database_url (\"sqlite:///./blaqplate_dev.db\") resolved against Claude Desktop's spawn cwd, not the project directory -- init_db() then raised sqlite3.OperationalError: unable to open database file on server startup, crashing the server immediately after \"initialize\". Never caught in DevMCP testing because uv_run always runs with the project directory as cwd. Root cause: relative sqlite path + externally-spawned subprocess with an unknown/different cwd.",
+      "fix_direction": "config.py: default database_url to an absolute path anchored to Path(__file__).resolve() rather than a bare relative path, so it's independent of the spawning process's cwd.",
+      "resolve_before": null,
+      "fixed_at": "2026-08-15 12:45:31",
+      "fixed_note": "Fixed at the invocation level, not in source: no path is hardcoded in config.py (kept its original relative sqlite:///./blaqplate_dev.db default). README now documents the correct launch command -- `uv run --directory /path/to/blaqplate python -m blaqplate.mcp.server` -- which sets uv's own working directory before it resolves any relative path, independent of whatever cwd the spawning host process uses. Verified by running that exact command with the shell's actual cwd set to C:\\MoC-DEM (not the project dir): DATABASE_URL still resolved to sqlite:///./blaqplate_dev.db, init_db() succeeded, and the resulting blaqplate_dev.db landed in the project directory, not under C:\\MoC-DEM. All 81 tests pass, ruff check src/blaqplate tests conftest.py clean."
+    },
+    {
+      "id": "BUG-159",
+      "title": "Blaqplate: WhatsApp inbound webhook lacks Twilio signature validation",
+      "severity": "CRITICAL",
+      "tag": "CRITICAL",
+      "area": "whatsapp",
+      "status": "fixed",
+      "description": "In the Blaqplate project (C:\\MoC-DEM\\Projects\\Blaqplate), POST /whatsapp/inbound (routers/whatsapp.py) accepts Twilio webhook payloads with no X-Twilio-Signature validation. Any caller can currently POST fabricated inbound messages to this endpoint. Must be closed before this endpoint is internet-reachable. Flagged in the router's own docstring at implementation time (Step 6). Note: Blaqplate has no project-local devtools scaffold (predates BUG-65), so this is logged on the host tracker instead.",
+      "fix_direction": "Validate X-Twilio-Signature per Twilio's webhook security docs (HMAC-SHA1 over the full URL + sorted POST params, using the account auth token) before processing the payload in routers/whatsapp.py. Reject with 403 on mismatch.",
+      "resolve_before": null,
+      "fixed_at": "2026-08-15 14:31:55",
+      "fixed_note": "Fixed in commit b103b09. New whatsapp/signature.py implements Twilio's documented HMAC-SHA1-over-URL-plus-sorted-params request-validation algorithm (compute_signature/verify_signature). routers/whatsapp.py now reads the full form body and validates X-Twilio-Signature whenever settings.twilio_auth_token is configured -- rejects missing/mismatched signature with 403 before processing any payload. Validation is skipped only when no auth token is configured (dev/test, or not-yet-provisioned deployment), matching the same gate build_default_notifier() already uses for the outbound sender. 12 new tests (7 signature unit tests covering every rejection path, 5 router tests including a full valid-signature round trip). All 123 tests pass, ruff clean. Roadmap doc's completion note updated to record the fix."
     }
   ]
 }

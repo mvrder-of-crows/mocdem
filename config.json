@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "description": "Mvrder of Crows Development Environment Manager",
     "created": "2026-05-31",
-    "last_updated": "2026-07-13"
+    "last_updated": "2026-08-16"
   },
   "paths": {
     "root": "C:\\MoC-DEM",
@@ -173,13 +173,21 @@
     "active": [
       "DevMCP",
       "AO",
-      "StudyPlan",
       "Companion",
       "Expotest",
       "Playman",
       "OlympicArena",
       "Oshey",
-      "Oshey-mobile"
+      "Oshey-mobile",
+      "FTGP",
+      "Watch",
+      "GND",
+      "systems",
+      "WaecPrep",
+      "Blaqplate",
+      "BlaqplateUI",
+      "mainproj",
+      "subproj"
     ],
     "user": [
       "Calculator",
@@ -188,7 +196,8 @@
     "archived": [
       "App_2026-06-09.zip",
       "Calculator_2026-06-04.zip",
-      "NenyesJournal_2026-06-04.zip"
+      "NenyesJournal_2026-06-04.zip",
+      "StudyPlan_2026-07-27.zip"
     ]
   },
   "preflight": {
@@ -221,7 +230,7 @@
   },
   "mcp_servers": {
     "DevMCP": {
-      "path": "C:\\MoC-DEM\\Projects\\DevMCP\\mcp_server.py",
+      "path": "C:\\MoC-DEM\\Projects\\DevMCP\\devmcp\\mcp_server.py",
       "description": "Core dev environment controller"
     }
   },
@@ -366,11 +375,11 @@
   },
   "state": {
     "initialized": true,
-    "last_check": "2026-07-13T11:31:45.534341",
+    "last_check": "2026-08-16T11:01:46.961053",
     "last_session": null,
     "last_session_log": null,
     "active_secrets": [],
     "learning_mode": false,
-    "session_start_time": "2026-07-13T11:31:45.534341"
+    "session_start_time": "2026-08-16T11:01:46.969720"
   }
 }

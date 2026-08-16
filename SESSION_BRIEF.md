@@ -1,3 +1,168 @@
+**Update (2026-08-16, latest — Step 38 swap + live smoke test, BUG-156 verified):**
+Found on session start that the staged-file swap flagged as pending in the
+entry below had already happened (`set_active_project` is live and callable,
+so `mcp_server.py` running now is the post-Step-38 build) -- and separately,
+BUG-156's `_resolve_devtools_cmd` path-resolution fix is also confirmed live:
+`get_last_session(project='Blaqplate')` now returns real heartbeat data
+instead of the old "no devtools scaffold found" error.
+
+Ran the smoke test the previous entry called for, using Blaqplate/BlaqplateUI
+(the step file's own motivating example) as the real pair:
+1. Pre-link: `set_active_project('Blaqplate')` +
+   `write_file` into `Projects/BlaqplateUI/...` -> correctly denied
+   ("no registered parent/child relationship").
+2. `mocdem project link Blaqplate BlaqplateUI --force` (BlaqplateUI had one
+   uncommitted change unrelated to this test, `blaqplateui/README.md`,
+   forced through since link is metadata-only and never touches files).
+   `mocdem project tree Blaqplate` confirmed the registration.
+3. Parent->child: `write_file` into `BlaqplateUI` while acting as
+   `Blaqplate` -> allowed.
+4. Child->parent, no grant: `set_active_project('BlaqplateUI')` +
+   `write_file` into `Blaqplate` -> correctly denied ("has not granted
+   ... access to write into it").
+All three matched `check_write_access()`'s documented rules exactly.
+Cleaned up the test file afterward. Ran `mocdem contract`: PORTABLE/SECURE/
+AGNOSTIC all PASS, 0 violations, same as pre-test.
+
+Sensei chose to keep the Blaqplate/BlaqplateUI link live rather than unlink
+back to pre-test state, since it reflects their actual parent/UI
+relationship. Step 38's Done Criteria are now fully and genuinely met
+(staged, swapped, restarted, and live-smoke-tested) -- the step file's
+"TODO (not started)" header line is stale and should be updated to DONE.
+
+**Next action:** Update the Step 38 step file header from TODO to DONE.
+Otherwise open items are unrelated to Step 38: BUG-159 (Twilio signature
+validation on `/whatsapp/inbound`), the 7 placeholder Meta template Content
+SIDs, and picking the next roadmap step (payment webhook wiring flagged as
+a candidate).
+
+---
+
+**Update (2026-08-16, later — Step 38 jail/write-layer wiring):** Closed
+the gap flagged at the end of the previous entry below (`jail.py`'s
+`check_project_access()`/`guard_project_write()` existed but had zero
+callers, so the access rules were correct-and-tested but not actually
+gating anything).
+
+Investigated first rather than bolting the call onto something
+convenient: audited every existing lock-check call site (`clean.py`,
+`sync.py`, `project_cmds.py`, `doctor.py`) and found all of them are
+single-actor (CLI always operates as "the user, on project X," never
+"as project A writing into project B") -- `check_write_access()`'s own
+self-access short-circuit would make wiring it there a permanent no-op.
+The one place a write can genuinely land in a different project's
+directory than the one currently in focus is DevMCP's own file tools
+(`write_file`/`str_replace`/`append_to_file`/`insert_lines`/
+`create_directory`/`delete_file`/`delete_directory`/`move_file`/
+`copy_file`/`patch_file`/`search_and_replace` in `mcp_server.py`) --
+flagged this to Sensei as real added scope (root-of-trust file +
+no existing "acting project" concept to gate on) before touching
+anything; Sensei chose to build it properly rather than skip DevMCP.
+
+Built, staged (not yet live -- `mcp_server.py` is root-of-trust):
+- `_ACTIVE_PROJECT` (session-scoped, in-memory, unset by default -- every
+  write behaves exactly as before Step 38 until an agent opts in).
+- New tool `set_active_project(name)` -- declares which project the
+  session is acting as.
+- `_resolve_target_project(path)` -- resolves a path to
+  (project_name, relative_path) if it falls under `PROJECTS_DIR`, else
+  None (host/Tools/Archives files are never gated).
+- `_find_cross_project_denial(path)` -- no-ops unless `_ACTIVE_PROJECT`
+  is set AND the target resolves to a *different* registered project;
+  otherwise lazily imports `subproject.check_write_access()` (same CLI
+  src-path-injection pattern `_build_run_env()` already uses) and
+  returns a denial string or None. Fails open on any import/lookup
+  exception, matching `project_lock.lock_info()`'s own "can't confirm ->
+  don't block" stance.
+- Wired `_cross = _find_cross_project_denial(safe); if _cross: return
+  _cross` into all 11 write-capable tools listed above, in the same
+  position each already checks `_find_project_lock()` -- move_file/
+  copy_file check both source and destination.
+- Staged at `Projects/DevMCP/devmcp/mcp_server.staged.py`. Diffed
+  against the live file: clean, additive-only, no other lines touched.
+  `ast.parse()`-verified syntactically valid. Logic verified two ways
+  without needing the live server: (1) a standalone reproduction of
+  `_resolve_target_project`'s path-splitting against real project paths
+  from this host's own `config.json` (`active` list) -- correct
+  project-name/relative-path splits, correctly returns None for a
+  non-project host path; (2) a synthetic `subproject.link()` between two
+  throwaway temp-dir projects, confirming `check_write_access()` itself
+  returns the right allow/deny + reason for parent->child and
+  child->parent-without-grant, which is what `_find_cross_project_denial`
+  delegates to.
+
+**Not done yet:** the actual staged-file swap (`attrib -R`, copy
+`mcp_server.staged.py` over `mcp_server.py`, `attrib +R`, restart the
+DevMCP server) -- that's Sensei's step, same as every other root-of-trust
+change. Once swapped: Step 38's Done Criteria are genuinely met (the CLI
+side already returns 0 `mocdem contract` violations from the earlier
+entry below). Worth a live smoke test after the swap: `set_active_project`
++ a `write_file` into a path under a *different* project than the one
+set, with and without a real `mocdem project link` between them --
+Blaqplate/BlaqplateUI already exist on this host as real (unregistered)
+projects and are the natural pair to link + test against, being the
+step file's own motivating example.
+
+---
+
+**Update (2026-08-16, Step 38 — subproject registration):** Implemented
+`CLI/src/mocdem/subproject.py` (was the one missing piece -- `cli.py`'s
+`project link/unlink/relink/tree` commands and `init.py`'s
+`--subproject-of` wiring already existed on disk from a prior/parallel
+session, and `contract.py`'s `check_secure()` already called
+`subproject.revalidate_all(cfg)` for the drift-check violation class, but
+the module itself didn't exist yet -- every one of those call sites was
+dead until this session).
+
+Built per the step file
+(`Docs/development/roadmap/step-38-subproject-registration.md`):
+`link`/`unlink`/`relink`/`tree`, `check_write_access()` (self > registered
+parent-writes-child, blocked only if the child is locked via
+`project_lock.lock_info` > registered child-writes-parent, denied by
+default, grantable via `permissions.child_can_access_parent` and scoped
+by `child_allowed_paths`/`child_denied_paths` reusing push_scope's prefix
+syntax > no relationship, denied), `is_override_active()`/
+`effective_value()` (mutual-consent override gating -- a child can never
+unilaterally activate its own override, only the parent's
+`overrides_granted` makes one live), and `revalidate_overrides()`/
+`revalidate_all()` (drift re-validation, section 5 -- an active child
+override with no matching parent grant is surfaced as a violation, not
+silently ignored).
+
+Wrote `CLI/tests/test_subproject.py` (37 tests, all passing first run
+against the implementation). Found and fixed one real integration bug
+while running the full suite: `revalidate_all()` crashed with
+`KeyError: 'projects'` when called from `contract.py::check_secure()`
+with a minimal cfg (no `paths.projects`/`projects.active` keys, per
+`test_contract.py`'s own `_base_cfg` fixture) -- 11 `test_contract.py`
+tests were failing on this before the fix. Fixed by treating a missing
+`paths.projects` or empty `projects.active` as "nothing to revalidate"
+(`return {}`) rather than crashing, since `check_secure()` may run before/
+without a fully populated project registry.
+
+Verified: full CLI suite **1427 passed, 3 skipped, 0 failed** (the
+previously-flaky `test_brief_age_computed` timing test passed cleanly
+this run too). `ruff check .`: all checks passed. `mocdem contract`:
+PORTABLE/SECURE/AGNOSTIC all PASS, 0 violations.
+
+**Known gap, not yet done:** the step file's section 3 says access rules
+must be "enforced at the jail/write layer, not just documentation."
+`subproject.check_write_access()` exists and is fully tested in
+isolation, but nothing in `jail.py` (or wherever writes are actually
+gated) calls it yet -- so today it's a correct, tested function with no
+caller wiring it into an actual write path. That wiring (plus regression
+tests for the wired-in behavior) is the one piece of Step 38 still open.
+
+**Next action:** Wire `subproject.check_write_access()` into the real
+write-gating layer (`jail.py` or equivalent) so a parent/child access
+decision actually blocks/allows a real write, not just a function call in
+isolation. After that, Step 38's own Done Criteria are fully met and it
+can be marked DONE in the step file (currently still says "TODO (not
+started)" at the top, which is now stale -- update that line too once the
+jail wiring lands).
+
+---
+
 **Update (2026-07-12, latest — BUG-141/143/144, DevMCP):** Session opened
 interrupted (last heartbeat mid-Phase-3, before this file was updated —
 Phase 3 itself was already complete and committed at `63ad2d8`, per the
